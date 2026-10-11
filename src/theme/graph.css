@@ -1,0 +1,391 @@
+/* ============================================================
+   인터랙티브 함수 그래프(FunctionGraph) — 공개 게시물·에디터 공용.
+   곡선 구분색은 .fngraph의 --fngraph-c0~c3 변수만 사용한다.
+   ============================================================ */
+
+.fngraph {
+  margin: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+  line-height: 1.5;
+  /* 그리드 접힘 판단을 뷰포트가 아닌 실제 컨테이너 폭으로 — 에디터 프리뷰처럼
+     뷰포트는 넓지만 칼럼이 좁은 상황을 처리한다 */
+  container-type: inline-size;
+}
+
+.fngraph__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--heading);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.fngraph__title::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.fngraph__plot-wrap {
+  padding: 10px 12px 8px;
+  min-height: 300px;
+}
+
+/* 다중 서브플롯 — 작성 순서대로 2열 배치(2개: 2×1, 3~4개: 2×2, 3개면 넷째 칸 빈 칸) */
+.fngraph__plot-wrap--grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fngraph__cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+}
+
+.fngraph__title--sub {
+  font-size: 0.6875rem;
+  padding: 4px 10px;
+}
+
+.fngraph__cell .fngraph__subplot {
+  padding: 6px 8px 4px;
+}
+
+/* 컨테이너 폭이 좁으면 1열로 — 뷰포트 기준(아래 768px 폴백)과 병행 */
+@container (max-width: 560px) {
+  .fngraph__plot-wrap--grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .fngraph__plot-wrap--grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fngraph__svg {
+  display: block;
+  touch-action: none;
+}
+
+.fngraph__grid {
+  stroke: var(--border);
+  stroke-opacity: 0.45;
+}
+
+.fngraph__grid--zero {
+  stroke: var(--border-strong);
+  stroke-opacity: 0.9;
+}
+
+.fngraph__frame {
+  fill: none;
+  stroke: var(--border-strong);
+}
+
+.fngraph__tick {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  fill: var(--text-muted);
+}
+
+/* 곡선 구분색 — 구역 안 선언 순서대로 c0~c3 순환. 새 색은 반드시 이 변수로 */
+.fngraph {
+  --fngraph-c0: #0969da; /* blue */
+  --fngraph-c1: #cf222e; /* red */
+  --fngraph-c2: #1a7f37; /* green */
+  --fngraph-c3: #8250df; /* purple */
+}
+
+.fngraph__curve {
+  fill: none;
+  stroke: var(--fngraph-c0);
+  stroke-width: 2;
+}
+
+.fngraph__curve--c0 {
+  stroke: var(--fngraph-c0);
+}
+
+.fngraph__curve--c1 {
+  stroke: var(--fngraph-c1);
+}
+
+.fngraph__curve--c2 {
+  stroke: var(--fngraph-c2);
+}
+
+.fngraph__curve--c3 {
+  stroke: var(--fngraph-c3);
+}
+
+.fngraph__cross {
+  stroke: var(--danger);
+  stroke-dasharray: 4 3;
+}
+
+.fngraph__dot {
+  fill: var(--danger);
+}
+
+/* 추적점(point 도구)·접점 — 호버 점(채움)과 구분되는 링 형태 */
+.fngraph__point {
+  fill: var(--bg);
+  stroke: var(--danger);
+  stroke-width: 2;
+}
+
+/* 리만합 막대 */
+.fngraph__bars {
+  fill: var(--accent-line);
+  fill-opacity: 0.25;
+  stroke: var(--danger);
+  stroke-opacity: 0.55;
+}
+
+/* 방향장(y' = 식) 기울기 눈금 */
+.fngraph__field {
+  stroke: var(--text-muted);
+  stroke-opacity: 0.7;
+}
+
+/* 접선·할선 보조 직선 */
+.fngraph__aux {
+  stroke: var(--danger);
+  stroke-width: 1.5;
+}
+
+/* 벡터 화살표 */
+.fngraph__vector {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.fngraph__vhead {
+  fill: var(--ink);
+}
+
+/* 선분·직선(점근선 등) 보조선 */
+.fngraph__seg {
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 3;
+}
+
+/* label 도구 텍스트 */
+.fngraph__label {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  fill: var(--text);
+}
+
+/* 적분 구간 — 곡선과 y=0 사이 음영 + 경계 세로선 */
+.fngraph__area {
+  fill: var(--accent-line);
+  fill-opacity: 0.28;
+}
+
+.fngraph__bound {
+  stroke: var(--danger);
+  stroke-opacity: 0.7;
+}
+
+.fngraph__readout--integral {
+  color: var(--text);
+}
+
+/* readout은 서브플롯(구역) 소속 — 항목당 한 줄(좁은 셀에서도 잘리지 않게).
+   좌우 여백은 plot-wrap/cell 패딩이 담당 */
+.fngraph__readouts {
+  padding: 6px 0 0;
+}
+
+.fngraph__readout {
+  padding: 1px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fngraph__params {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 12px 12px;
+}
+
+.fngraph__param {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fngraph__param-name {
+  flex: none;
+  min-width: 2em;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text);
+}
+
+/* animate param의 재생/정지 토글 */
+.fngraph__param-play {
+  flex: none;
+  width: 1.6em;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--bg-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.fngraph__param-play:hover,
+.fngraph__param-play[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+/* 값 직접 입력 박스 + 하단 유효성 안내 */
+.fngraph__param-value-box {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.fngraph__param-value {
+  width: 5.5em;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text);
+}
+
+.fngraph__param-value:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--bg);
+}
+
+.fngraph__param-value[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.fngraph__param-error {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--danger);
+}
+
+/* 슬라이더 — 둥근 트랙 + 원형 핸들 */
+.fngraph__param input[type='range'] {
+  flex: 1;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.fngraph__param input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-muted);
+}
+
+.fngraph__param input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px rgba(31, 35, 40, 0.2);
+}
+
+.fngraph__param input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-muted);
+}
+
+.fngraph__param input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px rgba(31, 35, 40, 0.2);
+}
+
+.fngraph__param input[type='range']:active::-webkit-slider-thumb,
+.fngraph__param input[type='range']:hover::-webkit-slider-thumb {
+  background: #0860c7;
+}
+
+.fngraph__param input[type='range']:active::-moz-range-thumb,
+.fngraph__param input[type='range']:hover::-moz-range-thumb {
+  background: #0860c7;
+}
+
+.fngraph--error {
+  border-color: var(--danger);
+}
+
+.fngraph--error .fngraph__title {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.fngraph__error-msg {
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+
+/* lazy 청크 로딩 중 자리 확보 — 레이아웃 시프트 방지 */
+.fngraph--loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 360px;
+  border-style: dashed;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+

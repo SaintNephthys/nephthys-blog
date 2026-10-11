@@ -5,7 +5,7 @@ import ParamControls from './ParamControls'
 import SectionPlot from './SectionPlot'
 
 /**
- * ```graph 코드 펜스가 렌더되는 인터랙티브 그래프의 컨테이너.
+ * 게시물 본문의 그래프 노드(<pre data-graph> → 공개 HTML의 .graph-embed)가 렌더되는 인터랙티브 그래프 컨테이너.
  * DSL 파싱(Scene IR)·공유 param 상태·animate 재생 루프·구역 배치·오류 격리를
  * 담당하고, 그리기는 SectionPlot, param UI는 ParamControls가 소유한다.
  *
@@ -14,7 +14,7 @@ import SectionPlot from './SectionPlot'
  */
 
 interface FunctionGraphProps {
-  /** 코드 펜스 본문(DSL 텍스트) */
+  /** 그래프 DSL 텍스트 (수학 문장들) */
   spec: string
 }
 

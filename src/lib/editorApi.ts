@@ -12,9 +12,12 @@ export interface EditorPostMeta {
   tags: string[]
   summary: string
   draft: boolean
+  /** BOOK 게시물의 도서 메타 (frontmatter book) */
+  book?: { title: string; category: string } | null
 }
 
 export interface EditorPost extends EditorPostMeta {
+  /** 본문 HTML (HTML 원본 규격 — scripts/post-html.mjs) */
   content: string
 }
 
@@ -23,6 +26,8 @@ export interface DeployPreview {
   unpublish: string[]
   update: string[]
   drafts: string[]
+  /** 게시물 외 사이트 설정 변경 (예: 프로필 이미지) */
+  site: string[]
   hasChanges: boolean
 }
 
@@ -103,6 +108,24 @@ export function uploadImage(
 
 export function listImages(slug: string): Promise<{ files: string[] }> {
   return request(`/api/images/${encodeURIComponent(slug)}`)
+}
+
+/** 현재 프로필 이미지 파일명 (content/profile) — null이면 기본 이미지 */
+export function getProfileImage(): Promise<{ file: string | null }> {
+  return request('/api/profile')
+}
+
+/** 프로필 이미지 교체 — 서버가 정사각 512px WebP로 변환한다(SVG는 원본 유지) */
+export function uploadProfileImage(file: File): Promise<{ file: string }> {
+  return request(`/api/profile?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file,
+  })
+}
+
+export function deleteProfileImage(): Promise<{ file: null }> {
+  return request('/api/profile', { method: 'DELETE' })
 }
 
 export function fetchDeployPreview(): Promise<DeployPreview> {

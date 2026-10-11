@@ -14,7 +14,7 @@
  *                                                          DrawDoc JSON → svg 저장
  *                                                          (json파일 생략 시 stdin)
  *
- * render 후 게시물 본문에 ![](name.svg)로 참조해야 한다(미참조 이미지는 게시물
+ * render 후 게시물 본문에 <img src="name.svg" alt="">로 참조해야 한다(미참조 이미지는 게시물
  * 저장 시 자동 정리됨). 바인딩된 선(boundStart/boundEnd)의 끝점 좌표는 render가
  * reflowBindings로 재계산하므로 대략값(예: 0)이어도 된다.
  */
@@ -47,10 +47,10 @@ function fail(msg) {
 /** slug의 이미지 디렉터리 (게시물의 공개/초안 상태 판별) — 게시물이 없으면 종료 */
 function imageDirOf(slug) {
   if (!SLUG_RE.test(slug) || slug.includes('..')) fail(`잘못된 slug: ${slug}`)
-  if (fs.existsSync(path.join(CONTENT_DIR, `${slug}.md`))) return path.join(IMAGES_DIR, slug)
-  if (fs.existsSync(path.join(DRAFTS_DIR, `${slug}.md`)))
+  if (fs.existsSync(path.join(CONTENT_DIR, `${slug}.html`))) return path.join(IMAGES_DIR, slug)
+  if (fs.existsSync(path.join(DRAFTS_DIR, `${slug}.html`)))
     return path.join(DRAFT_IMAGES_DIR, slug)
-  return fail(`게시물이 없습니다: ${slug} (content/posts 또는 content/drafts에 md가 있어야 함)`)
+  return fail(`게시물이 없습니다: ${slug} (content/posts 또는 content/drafts에 게시물 파일(.html)이 있어야 함)`)
 }
 
 function assertName(name) {
@@ -104,7 +104,7 @@ switch (command) {
   mono: true    코드체(IBM Plex Mono) — dynamic_cast<Dog*> 같은 식별자·코드 조각에 사용
   권장 크기: 13(보조 캡션·화살표 라벨) · 16(기본) · 20(제목)
 
-팔레트 role (색은 직접 지정하지 않는다 — NieR 테마 일관성):
+팔레트 role (색은 직접 지정하지 않는다 — 블로그 테마 일관성):
 ${roles}
   용례: alert=주 개체(Eden/Young류), teal=보조 개체, dark=큰 배경 개체(Old류),
         orange=경고·특수(Humongous류), olive=양호·진행, free=중립·비활성(점선과 조합),
@@ -120,7 +120,7 @@ ${roles}
     "x1": 0, "y1": 0, "x2": 0, "y2": 0, "arrow": true, "boundStart": "a", "boundEnd": "b" }
 ] }
 
-렌더 후에는 게시물 본문에 ![](파일명.svg)를 넣어야 참조가 유지된다.`)
+렌더 후에는 게시물 본문에 <img src="파일명.svg" alt="">를 넣어야 참조가 유지된다.`)
     break
   }
 
@@ -176,7 +176,7 @@ ${roles}
     console.log(
       `${existed ? '덮어씀' : '저장'}: ${path.relative(ROOT, file)} (도형 ${doc.shapes.length}개)`,
     )
-    if (!existed) console.log(`게시물 본문에 ![](${name}) 참조를 추가하세요.`)
+    if (!existed) console.log(`게시물 본문에 <img src="${name}" alt=""> 참조를 추가하세요.`)
     break
   }
 

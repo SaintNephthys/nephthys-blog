@@ -14,6 +14,7 @@ node_modules/
 # 소스 코드가 아니며, GitHub Pages 배포 시 gh-pages 모듈이 알아서 처리하므로 
 # 메인 브랜치(main/master)의 Git 추적에서는 제외합니다.
 dist/
+dist-ssr/
 build/
 
 # build-posts 스크립트가 content/posts에서 자동 생성하는 산출물

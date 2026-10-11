@@ -1,35 +1,43 @@
 import { Link } from 'react-router-dom'
-import type { PostMeta } from '../../lib/posts'
-import MarkdownRenderer from './MarkdownRenderer'
+import { formatDate, paths, type PostMeta } from '../../lib/posts'
+import { IconCalendar, IconClock, IconFolder } from '../layout/icons'
+import PostContent from './PostContent'
 import TagList from './TagList'
 
 interface PostViewerProps {
   meta: PostMeta
-  content: string
+  html: string
 }
 
-function PostViewer({ meta, content }: PostViewerProps) {
+function PostViewer({ meta, html }: PostViewerProps) {
   return (
     <article className="post-view">
       <header className="post-view__header">
         <h1 className="post-view__title">{meta.title}</h1>
+        {meta.summary && <p className="post-view__summary">{meta.summary}</p>}
         <div className="post-view__meta">
-          <span>{meta.date}</span>
+          <span className="meta-item">
+            <IconCalendar />
+            <time dateTime={meta.date}>{formatDate(meta.date)}</time>
+          </span>
           {meta.category && (
-            <Link
-              to={`/category/${encodeURIComponent(meta.category)}`}
-              className="tag-chip tag-chip--category"
-            >
-              ▣ {meta.category}
+            <Link to={paths.category(meta.category)} className="meta-item meta-item--link">
+              <IconFolder />
+              {meta.category}
             </Link>
           )}
-          <TagList tags={meta.tags} />
+          <span className="meta-item">
+            <IconClock />
+            {meta.readMinutes}분 분량
+          </span>
         </div>
       </header>
-      <MarkdownRenderer
-        content={content}
-        assetBase={`${import.meta.env.BASE_URL}posts/images/${meta.slug}/`}
-      />
+      <PostContent html={html} />
+      {meta.tags.length > 0 && (
+        <footer className="post-view__tags">
+          <TagList tags={meta.tags} />
+        </footer>
+      )}
     </article>
   )
 }

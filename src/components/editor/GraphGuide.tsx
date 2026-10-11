@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import Panel from '../widgets/Panel'
 
 /**
- * 에디터 "그래프 가이드" 탭 — ```graph DSL 문법 레퍼런스(선언 문장·도구 문장·
+ * 에디터 "그래프 문법" 탭 — 그래프 DSL 문법 레퍼런스(선언 문장·도구 문장·
  * 지시문·식 문법·이름 규칙)를 표로 제시한다. 정적 콘텐츠(로컬 dev 전용 —
  * EditorPage 청크에 포함되므로 프로덕션 번들에는 들어가지 않는다).
  *

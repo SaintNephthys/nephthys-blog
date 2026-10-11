@@ -63,7 +63,7 @@ function CategoryManager({ categories, onChanged }: CategoryManagerProps) {
 
   return (
     <div className="category-manager">
-      <Panel title={`CATEGORIES (${categories.length})`}>
+      <Panel title={`카테고리 (${categories.length})`}>
         <form
           className="category-manager__add"
           onSubmit={(e) => {
@@ -78,7 +78,7 @@ function CategoryManager({ categories, onChanged }: CategoryManagerProps) {
             onChange={(e) => setName(e.target.value)}
           />
           <button type="submit" className="btn btn--primary" disabled={busy || !name.trim()}>
-            + ADD
+            + 추가
           </button>
         </form>
 
@@ -98,7 +98,7 @@ function CategoryManager({ categories, onChanged }: CategoryManagerProps) {
                   disabled={busy}
                   onClick={() => rename(c.name)}
                 >
-                  RENAME
+                  이름 변경
                 </button>
                 <button
                   type="button"
@@ -107,7 +107,7 @@ function CategoryManager({ categories, onChanged }: CategoryManagerProps) {
                   title={c.count > 0 ? '게시물이 있는 카테고리는 삭제할 수 없습니다' : undefined}
                   onClick={() => remove(c.name)}
                 >
-                  DELETE
+                  삭제
                 </button>
               </li>
             ))}

@@ -1259,14 +1259,14 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
                 <path
                   d={GRID_MINOR_PATH}
                   fill="none"
-                  stroke="var(--nier-bg-dim)"
+                  stroke="var(--border)"
                   strokeWidth="0.5"
                   strokeOpacity="0.45"
                 />
                 <path
                   d={`M ${GRID} 0 L 0 0 0 ${GRID}`}
                   fill="none"
-                  stroke="var(--nier-bg-dim)"
+                  stroke="var(--border)"
                   strokeWidth="1"
                 />
               </pattern>
@@ -1287,7 +1287,7 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
                     width={b.w + 8}
                     height={b.h + 8}
                     fill="none"
-                    stroke="#b05a4a"
+                    stroke="#d2603a"
                     strokeWidth={1.5}
                     strokeDasharray="5,3"
                     pointerEvents="none"
@@ -1303,7 +1303,7 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
                   y1={gl.start}
                   x2={gl.pos}
                   y2={gl.end}
-                  stroke="#b05a4a"
+                  stroke="#d2603a"
                   strokeWidth={1}
                   strokeDasharray="4,3"
                   pointerEvents="none"
@@ -1315,7 +1315,7 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
                   y1={gl.pos}
                   x2={gl.end}
                   y2={gl.pos}
-                  stroke="#b05a4a"
+                  stroke="#d2603a"
                   strokeWidth={1}
                   strokeDasharray="4,3"
                   pointerEvents="none"
@@ -1333,7 +1333,7 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
                 width={marquee.w}
                 height={marquee.h}
                 fill="rgba(76, 74, 67, 0.08)"
-                stroke="#5d5a51"
+                stroke="#0969da"
                 strokeWidth={1}
                 strokeDasharray="3,3"
                 pointerEvents="none"
@@ -1572,7 +1572,7 @@ function SelectionOverlay({ shape, withHandles }: { shape: Shape; withHandles: b
         width={b.w + 6}
         height={b.h + 6}
         fill="none"
-        stroke="#5d5a51"
+        stroke="#0969da"
         strokeWidth={1}
         strokeDasharray="4,3"
       />
@@ -1584,8 +1584,8 @@ function SelectionOverlay({ shape, withHandles }: { shape: Shape; withHandles: b
           y={h.y - HANDLE / 2}
           width={HANDLE}
           height={HANDLE}
-          fill="#f2ecda"
-          stroke="#4c4a43"
+          fill="#ffffff"
+          stroke="#0969da"
           strokeWidth={1.5}
         />
       ))}

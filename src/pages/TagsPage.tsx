@@ -1,32 +1,28 @@
 import { Link } from 'react-router-dom'
 import PageHero from '../components/widgets/PageHero'
-import Panel from '../components/widgets/Panel'
-import { collectTags } from '../lib/posts'
+import { collectTags, paths } from '../lib/posts'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { usePostIndex } from '../lib/usePostIndex'
 
 function TagsPage() {
   const { posts, loading, error } = usePostIndex()
+  useDocumentTitle('태그')
   const tags = collectTags(posts)
 
   return (
     <>
-      <PageHero title="TAGS" subtitle={`태그 ${tags.size}건`} />
-      {loading && <div className="loading">LOADING</div>}
+      <PageHero title="태그" subtitle={`${tags.size}개 태그`} />
+      {loading && <div className="loading">불러오는 중…</div>}
       {error && <div className="empty-note">{error}</div>}
       {!loading && !error && (
-        <Panel title="TAG INDEX">
-          <div className="post-card__tags">
-            {[...tags.entries()].map(([tag, count]) => (
-              <Link
-                key={tag}
-                to={`/tag/${encodeURIComponent(tag)}`}
-                className="tag-chip"
-              >
-                #{tag} ({count})
-              </Link>
-            ))}
-          </div>
-        </Panel>
+        <div className="tag-cloud tag-cloud--large">
+          {[...tags.entries()].map(([tag, count]) => (
+            <Link key={tag} to={paths.tag(tag)} className="tag-pill">
+              {tag}
+              <span className="count">{count}</span>
+            </Link>
+          ))}
+        </div>
       )}
     </>
   )

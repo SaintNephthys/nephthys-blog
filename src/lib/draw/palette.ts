@@ -1,10 +1,11 @@
 /**
- * 도형 팔레트 — NieR 테마 다이어그램 색 대응표(reference-files/g1gc-palette-nier.svg)의
- * 코드판. 도형은 색 hex가 아니라 role 키를 저장하므로, 여기 값을 조정하면
+ * 도형 팔레트 — Light 테마(GitHub Primer 계열) 다이어그램 색 대응표.
+ * 도형은 색 hex가 아니라 role 키를 저장하므로, 여기 값을 조정하면
  * 새로 내보내는 SVG에 일괄 반영된다(이미 내보낸 SVG는 hex 고정 — 게시물 안정성).
+ * role 키는 문서(DrawDoc)에 영속되므로 이름·값만 바꾸고 키는 유지한다(widening만).
+ * 이전 CITYRUIN(NieR 세피아) 값은 themes/cityruin/source/draw-palette.ts에 보존.
  *
- * stroke/fill은 nier.css 변수 및 코드 테마 검증색에서 파생:
- * fill은 panel(#f2ecda) × 강조색 20% 틴트. label은 채움 위 글자색.
+ * fill은 흰 바탕 위 옅은 틴트, label은 채움 위 글자색(대비 4.5:1 이상).
  */
 
 export interface RoleDef {
@@ -29,15 +30,15 @@ export type RoleKey =
   | 'note'
 
 export const ROLES: RoleDef[] = [
-  { key: 'plain', name: '기본(윤곽)', stroke: '#4c4a43', fill: 'none', label: '#454138' },
-  { key: 'alert', name: '적갈', stroke: '#b05a4a', fill: '#e5cfbd', label: '#454138' },
-  { key: 'teal', name: '청록', stroke: '#3d7f77', fill: '#ced6c6', label: '#454138' },
-  { key: 'dark', name: '무채', stroke: '#4c4a43', fill: '#d1ccbc', label: '#454138' },
-  { key: 'orange', name: '주황', stroke: '#ba430c', fill: '#e7cab1', label: '#454138' },
-  { key: 'olive', name: '올리브', stroke: '#6d7a4f', fill: '#d7d5be', label: '#454138' },
-  { key: 'free', name: '중립(점선)', stroke: '#a99f82', fill: '#ece5cf', label: '#7a7666' },
-  { key: 'danger', name: '경고(반전)', stroke: '#c63316', fill: '#b05a4a', label: '#ede6d2' },
-  { key: 'note', name: '패널', stroke: '#b7ad8f', fill: '#f2ecda', label: '#454138' },
+  { key: 'plain', name: '기본(윤곽)', stroke: '#24292f', fill: 'none', label: '#1f2328' },
+  { key: 'alert', name: '빨강', stroke: '#cf222e', fill: '#ffebe9', label: '#1f2328' },
+  { key: 'teal', name: '청록', stroke: '#0e7c86', fill: '#d4f2f4', label: '#1f2328' },
+  { key: 'dark', name: '회색', stroke: '#57606a', fill: '#eaeef2', label: '#1f2328' },
+  { key: 'orange', name: '주황', stroke: '#bc4c00', fill: '#fff1e5', label: '#1f2328' },
+  { key: 'olive', name: '초록', stroke: '#1a7f37', fill: '#dafbe1', label: '#1f2328' },
+  { key: 'free', name: '중립(점선)', stroke: '#8c959f', fill: '#f6f8fa', label: '#57606a' },
+  { key: 'danger', name: '경고(반전)', stroke: '#a40e26', fill: '#cf222e', label: '#ffffff' },
+  { key: 'note', name: '패널', stroke: '#d0d7de', fill: '#f6f8fa', label: '#1f2328' },
 ]
 
 const BY_KEY = new Map(ROLES.map((r) => [r.key, r]))
@@ -56,4 +57,4 @@ export function isRoleKey(value: unknown): value is RoleKey {
 export const DRAW_FONT = "'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif"
 
 /** 코드체 라벨용 글꼴 — 테마 --font-mono와 동일 계열 */
-export const DRAW_FONT_MONO = "'IBM Plex Mono', 'Menlo', monospace"
+export const DRAW_FONT_MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"

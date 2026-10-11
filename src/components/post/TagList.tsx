@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { paths } from '../../lib/posts'
 
 interface TagListProps {
   tags: string[]
@@ -7,10 +8,10 @@ interface TagListProps {
 function TagList({ tags }: TagListProps) {
   if (tags.length === 0) return null
   return (
-    <div className="post-card__tags">
+    <div className="tag-cloud">
       {tags.map((tag) => (
-        <Link key={tag} to={`/tag/${encodeURIComponent(tag)}`} className="tag-chip">
-          #{tag}
+        <Link key={tag} to={paths.tag(tag)} className="tag-pill">
+          {tag}
         </Link>
       ))}
     </div>

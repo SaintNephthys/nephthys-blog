@@ -6,7 +6,7 @@
  *
  *   GET    /api/posts                게시물 목록 (draft 포함)
  *   GET    /api/posts/:slug          게시물 단건 (frontmatter + 본문)
- *   PUT    /api/posts/:slug          저장 (content/posts/<slug>.md 기록)
+ *   PUT    /api/posts/:slug          저장 (content/posts/<slug>.html 기록 — frontmatter + HTML 본문)
  *   DELETE /api/posts/:slug          삭제
  *   GET    /api/categories           카테고리 목록 (categories.json + 게시물 파생, 게시물 수 포함)
  *   POST   /api/categories           카테고리 추가 (content/categories.json 기록)
@@ -18,6 +18,11 @@
  *                                    이미지 디렉터리에 저장 (초안은 gitignore 영역)
  *                                    SVG는 원본 유지, ?overwrite=1이면 같은 이름을
  *                                    덮어쓴다(도형 에디터의 재편집 저장용)
+ *   GET    /api/profile              프로필 이미지 현재 파일명 (없으면 null — 기본 이미지)
+ *   POST   /api/profile              프로필 이미지 교체 (?name=원본명, body: 바이너리)
+ *                                    → 가운데 기준 정사각 512px WebP(q85)로 변환해
+ *                                    content/profile/avatar.webp에 저장 (SVG는 원본 유지)
+ *   DELETE /api/profile              프로필 이미지 삭제 → 기본 이미지로 복귀
  *   GET    /api/deploy/preview       배포 시 공개 상태가 바뀌는 게시물 목록
  *   POST   /api/deploy               git add → commit → push (Actions가 배포)
  */
@@ -32,12 +37,16 @@ import {
   DRAFTS_DIR,
   DRAFT_IMAGES_DIR,
   IMAGES_DIR,
+  POST_EXT,
+  PROFILE_DIR,
   buildPosts,
+  findProfileImage,
   listDraftFiles,
   listPostFiles,
   parsePostFile,
   readCategoryNames,
 } from './build-posts.mjs'
+import { referencedImages } from './post-html.mjs'
 
 const execFileAsync = promisify(execFile)
 const ROOT = path.resolve(CONTENT_DIR, '..', '..')
@@ -82,8 +91,8 @@ function assertSlug(slug) {
 function postPaths(slug) {
   assertSlug(slug)
   return {
-    published: path.join(CONTENT_DIR, `${slug}.md`),
-    draft: path.join(DRAFTS_DIR, `${slug}.md`),
+    published: path.join(CONTENT_DIR, `${slug}${POST_EXT}`),
+    draft: path.join(DRAFTS_DIR, `${slug}${POST_EXT}`),
   }
 }
 
@@ -136,22 +145,6 @@ function moveImageDir(from, to) {
 function alignImageDir(slug, isDraft) {
   const dirs = imageDirs(slug)
   moveImageDir(isDraft ? dirs.published : dirs.draft, isDraft ? dirs.draft : dirs.published)
-}
-
-/** 본문이 참조하는 로컬 이미지 파일명 집합 — 마크다운 ![]() 및 raw HTML <img src> */
-function referencedImages(content) {
-  const names = new Set()
-  const add = (src) => {
-    if (!src || /^[a-z][a-z0-9+.-]*:|^\//i.test(src)) return // 외부 URL·절대 경로는 로컬 파일이 아님
-    try {
-      names.add(decodeURIComponent(src))
-    } catch {
-      names.add(src)
-    }
-  }
-  for (const m of content.matchAll(/!\[[^\]]*\]\(\s*<?([^\s)>]+)>?[^)]*\)/g)) add(m[1])
-  for (const m of content.matchAll(/<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) add(m[1])
-  return names
 }
 
 /** 본문이 참조하지 않는 이미지를 삭제 (SAVE/PUBLISH/DEPLOY 시 호출 — 고아 이미지 방지) */
@@ -278,7 +271,7 @@ function listAllPosts() {
   )
 }
 
-function savePost(slug, body) {
+async function savePost(slug, body) {
   const data = {
     title: String(body.title ?? '').trim() || slug,
     date: String(body.date ?? '').slice(0, 10),
@@ -289,8 +282,13 @@ function savePost(slug, body) {
   if (category) data.category = category
   const isDraft = body.draft === true
   if (isDraft) data.draft = true
-  const content = String(body.content ?? '')
-  const md = matter.stringify(content, data)
+  // BOOK 게시물의 도서 메타 — 값이 하나라도 있거나 BOOK 카테고리면 기록
+  const book = body.book && typeof body.book === 'object' ? body.book : null
+  if (book && (category === 'BOOK' || book.title || book.category)) {
+    data.book = { title: String(book.title ?? '').trim(), category: String(book.category ?? '').trim() }
+  }
+  const content = String(body.content ?? '').trim()
+  const md = matter.stringify(`${content}\n`, data)
   const paths = postPaths(slug)
   const target = isDraft ? paths.draft : paths.published
   const other = isDraft ? paths.published : paths.draft
@@ -302,7 +300,7 @@ function savePost(slug, body) {
   alignImageDir(slug, isDraft)
   // 본문에서 더 이상 참조하지 않는 이미지 정리
   pruneImages(slug, content)
-  buildPosts()
+  await buildPosts()
   syncCategories()
 }
 
@@ -317,7 +315,7 @@ function relocateDrafts() {
   // 초안 게시물의 이미지가 커밋 영역(content/images)에 남아 있으면 함께 격리
   // (이동 실패 잔재·수동 파일 배치 등 — md 방어 로직과 대칭)
   for (const file of listDraftFiles()) {
-    const slug = file.replace(/\.md$/, '')
+    const slug = file.slice(0, -POST_EXT.length)
     if (!fs.existsSync(imageDirs(slug).published)) continue
     alignImageDir(slug, true)
     console.log(`[editor] draft 이미지 격리: content/images/${slug} → content/drafts/images/${slug}`)
@@ -376,6 +374,42 @@ function syncCategories() {
   if (JSON.stringify(merged) !== JSON.stringify(current)) writeCategoryFile(merged)
 }
 
+// ---- 프로필 이미지 ------------------------------------------------------------
+// content/profile/avatar.<ext> 한 장만 유지한다(커밋 대상). 빌드가 해시를 붙여 사이드바에 싣는다.
+
+async function saveProfileImage(originalName, buffer) {
+  let file
+  let data
+  if (/\.svg$/i.test(originalName ?? '')) {
+    file = 'avatar.svg'
+    data = buffer
+  } else {
+    const sharp = await loadSharp()
+    try {
+      data = await sharp(buffer)
+        .rotate() // EXIF 회전 정규화 (재인코딩 과정에서 EXIF도 제거된다)
+        .resize({ width: 512, height: 512, fit: 'cover', position: 'centre', withoutEnlargement: false })
+        .webp({ quality: 85 })
+        .toBuffer()
+    } catch {
+      throw Object.assign(new Error('이미지 형식을 처리할 수 없습니다.'), { status: 400 })
+    }
+    file = 'avatar.webp'
+  }
+  removeProfileImage()
+  fs.mkdirSync(PROFILE_DIR, { recursive: true })
+  fs.writeFileSync(path.join(PROFILE_DIR, file), data)
+  return file
+}
+
+function removeProfileImage() {
+  if (!fs.existsSync(PROFILE_DIR)) return
+  for (const f of fs.readdirSync(PROFILE_DIR)) {
+    if (f.startsWith('avatar.')) fs.rmSync(path.join(PROFILE_DIR, f))
+  }
+  if (fs.readdirSync(PROFILE_DIR).length === 0) fs.rmSync(PROFILE_DIR, { recursive: true, force: true })
+}
+
 // ---- 배포 ------------------------------------------------------------------
 
 async function resolveBaseRef() {
@@ -400,40 +434,41 @@ async function readPostAtRef(ref, file) {
   }
 }
 
+/** 확장자를 뗀 slug — 기준 ref에 남아 있을 수 있는 구 .md 게시물과 같은 글로 대응시킨다 */
+const slugOf = (file) => file.replace(/\.(html|md)$/, '')
+
 /** 배포 기준(ref) 대비 현재 작업 트리의 게시물 공개 상태 변화를 계산 */
 async function deployPreview() {
   const baseRef = await resolveBaseRef()
-  const current = new Map(
-    listPostFiles().map((file) => [file, parsePostFile(file)]),
-  )
+  const current = new Map(listPostFiles().map((file) => [slugOf(file), { file, post: parsePostFile(file) }]))
 
-  let baseFiles = []
+  const baseFiles = new Map()
   if (baseRef) {
     try {
       const out = await git('ls-tree', '-r', '--name-only', baseRef, '--', 'content/posts')
-      baseFiles = out
-        .split('\n')
-        .filter(Boolean)
-        .map((p) => path.basename(p))
+      for (const p of out.split('\n').filter(Boolean)) {
+        const file = path.basename(p)
+        if (/\.(html|md)$/.test(file)) baseFiles.set(slugOf(file), file)
+      }
     } catch {
-      baseFiles = []
+      /* 기준 ref 없음 — 전부 새 글로 취급 */
     }
   }
 
-  const files = new Set([...current.keys(), ...baseFiles])
-  const result = { publish: [], unpublish: [], update: [], drafts: [] }
+  const slugs = new Set([...current.keys(), ...baseFiles.keys()])
+  const result = { publish: [], unpublish: [], update: [], drafts: [], site: [] }
 
-  for (const file of files) {
-    const next = current.get(file) ?? null
-    const prev = baseRef ? await readPostAtRef(baseRef, file) : null
-    const title = next?.title ?? prev?.title ?? file
+  for (const slug of slugs) {
+    const next = current.get(slug)?.post ?? null
+    const prev = baseRef && baseFiles.has(slug) ? await readPostAtRef(baseRef, baseFiles.get(slug)) : null
+    const title = next?.title ?? prev?.title ?? slug
     const wasPublic = prev !== null && !prev.draft
     const isPublic = next !== null && !next.draft
 
     if (!wasPublic && isPublic) result.publish.push(title)
     else if (wasPublic && !isPublic) result.unpublish.push(title)
     else if (wasPublic && isPublic) {
-      const rawNow = fs.readFileSync(path.join(CONTENT_DIR, file), 'utf8')
+      const rawNow = fs.readFileSync(path.join(CONTENT_DIR, current.get(slug).file), 'utf8')
       if (prev.raw !== rawNow) result.update.push(title)
     } else if (next?.draft) result.drafts.push(title)
   }
@@ -442,6 +477,9 @@ async function deployPreview() {
   for (const file of listDraftFiles()) {
     result.drafts.push(parsePostFile(file, DRAFTS_DIR).title)
   }
+
+  // 게시물 외 사이트 설정 변경 (커밋에 함께 실린다)
+  if ((await git('status', '--porcelain', '--', 'content/profile')).trim()) result.site.push('프로필 이미지')
 
   // 이미지·카테고리 변경도 감지하도록 content 전체를 본다 (drafts는 gitignore라 제외됨)
   const status = (await git('status', '--porcelain', '--', 'content')).trim()
@@ -455,7 +493,7 @@ async function deploy(message) {
     const post = parsePostFile(file)
     pruneImages(post.slug, post.content)
   }
-  buildPosts()
+  await buildPosts()
   // categories.json도 게시물과 함께 커밋되도록 content 전체를 스테이징
   await git('add', '-A', '--', 'content')
 
@@ -489,12 +527,12 @@ async function handleRequest(req, res) {
       const found = findPost(slug)
       if (!found) return sendJson(res, 404, { error: '게시물이 없습니다.' })
       return sendJson(res, 200, {
-        ...parsePostFile(`${slug}.md`, found.dir),
+        ...parsePostFile(`${slug}${POST_EXT}`, found.dir),
         draft: found.draft,
       })
     }
     if (req.method === 'PUT' && slug) {
-      savePost(slug, await readBody(req))
+      await savePost(slug, await readBody(req))
       return sendJson(res, 200, { ok: true })
     }
     if (req.method === 'DELETE' && slug) {
@@ -504,7 +542,7 @@ async function handleRequest(req, res) {
       for (const dir of Object.values(imageDirs(slug))) {
         fs.rmSync(dir, { recursive: true, force: true })
       }
-      buildPosts()
+      await buildPosts()
       syncCategories()
       return sendJson(res, 200, { ok: true })
     }
@@ -528,6 +566,22 @@ async function handleRequest(req, res) {
     }
   }
 
+  if (segments[1] === 'profile' && !segments[2]) {
+    if (req.method === 'GET') return sendJson(res, 200, { file: findProfileImage() })
+    if (req.method === 'POST') {
+      const buffer = await readRawBody(req, MAX_IMAGE_BYTES)
+      if (buffer.length === 0) return sendJson(res, 400, { error: '이미지 데이터가 비어 있습니다.' })
+      const file = await saveProfileImage(url.searchParams.get('name') ?? '', buffer)
+      await buildPosts()
+      return sendJson(res, 200, { file })
+    }
+    if (req.method === 'DELETE') {
+      removeProfileImage()
+      await buildPosts()
+      return sendJson(res, 200, { file: null })
+    }
+  }
+
   if (segments[1] === 'categories') {
     const name = segments[2] ? decodeURIComponent(segments[2]) : null
 
@@ -541,7 +595,7 @@ async function handleRequest(req, res) {
       if (listCategories().some((c) => c.name === newName))
         return sendJson(res, 409, { error: `이미 존재하는 카테고리입니다: ${newName}` })
       writeCategoryFile([...readCategoryNames(), newName])
-      buildPosts() // index.json의 categories도 갱신 (사이드바 즉시 반영)
+      await buildPosts() // index.json의 categories도 갱신 (목록 즉시 반영)
       return sendJson(res, 200, { categories: listCategories() })
     }
     if (req.method === 'PUT' && name) {
@@ -554,7 +608,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 409, { error: `이미 존재하는 카테고리입니다: ${newName}` })
       if (newName !== name) {
         renameCategory(name, newName)
-        buildPosts()
+        await buildPosts()
       }
       return sendJson(res, 200, { categories: listCategories() })
     }
@@ -565,7 +619,7 @@ async function handleRequest(req, res) {
           error: `게시물 ${target.count}개가 사용 중인 카테고리는 삭제할 수 없습니다.`,
         })
       writeCategoryFile(readCategoryNames().filter((n) => n !== name))
-      buildPosts()
+      await buildPosts()
       return sendJson(res, 200, { categories: listCategories() })
     }
   }
@@ -589,9 +643,9 @@ export function editorApiPlugin() {
     apply: 'serve',
     configureServer(server) {
       relocateDrafts() // content/posts에 남은 draft를 gitignore 디렉터리로 격리
-      buildPosts()
       syncCategories()
-      // 에디터 밖에서 md 파일을 직접 수정해도 public/posts가 갱신되도록 감시.
+      buildPosts().catch((err) => console.error('[editor] 빌드 실패:', err.message))
+      // 에디터 밖에서 게시물 파일을 직접 수정해도 public/posts가 갱신되도록 감시.
       // 저장 한 번에 fs 이벤트가 연달아 오므로 디바운스로 모아 한 번만 재빌드하고,
       // 재빌드 실패가 dev 서버 프로세스를 죽이지 않도록 격리한다.
       server.watcher.add(CONTENT_DIR)
@@ -601,12 +655,9 @@ export function editorApiPlugin() {
         if (!file.startsWith(CONTENT_DIR) && !file.startsWith(DRAFTS_DIR)) return
         clearTimeout(rebuildTimer)
         rebuildTimer = setTimeout(() => {
-          try {
-            buildPosts()
-            syncCategories()
-          } catch (err) {
-            console.error('[editor] 재빌드 실패:', err.message)
-          }
+          buildPosts()
+            .then(() => syncCategories())
+            .catch((err) => console.error('[editor] 재빌드 실패:', err.message))
         }, 100)
       })
 
@@ -617,7 +668,7 @@ export function editorApiPlugin() {
         })
       })
 
-      // dev 이미지 서빙 — 초안 이미지는 public/에 복사되지 않고, 공개 글도 업로드 직후에는
+      // dev 이미지 서빙(게시물 이미지·프로필) — 초안 이미지는 public/에 복사되지 않고, 공개 글도 업로드 직후에는
       // 아직 public/에 없으므로 content에서 직접 제공한다 (vite 정적 서빙보다 먼저 등록됨)
       const base = server.config.base ?? '/'
       server.middlewares.use((req, res, next) => {
@@ -630,6 +681,16 @@ export function editorApiPlugin() {
         }
         // base('/nephthys-blog/') 유무 모두 허용
         const rel = pathname.startsWith(base) ? pathname.slice(base.length - 1) : pathname
+        // 프로필 이미지 — 교체 직후에는 vite가 public/의 새 파일을 아직 모를 수 있어 원본에서 직접 제공
+        const profile = /^\/posts\/profile\/(avatar\.[a-z]+)$/.exec(rel)
+        if (profile) {
+          const filePath = path.join(PROFILE_DIR, profile[1])
+          if (!fs.existsSync(filePath)) return next()
+          res.statusCode = 200
+          res.setHeader('Content-Type', IMAGE_MIME[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream')
+          res.end(fs.readFileSync(filePath))
+          return
+        }
         const match = /^\/posts\/images\/([^/]+)\/([^/]+)$/.exec(rel)
         if (!match) return next()
         const [, slug, file] = match

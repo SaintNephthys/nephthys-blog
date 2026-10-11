@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useDeferredValue, useState } from 'react'
 import { createPortal } from 'react-dom'
+import FunctionGraph from '../post/graph/FunctionGraph'
 
 /**
- * GRAPH 버튼으로 열리는 그래프 삽입 창 — |분류|문장 팔레트|미리보기| 3열.
+ * 그래프 삽입·편집 창 — |분류|문장 팔레트|DSL 편집 + 실시간 그래프 미리보기| 3열.
  * DSL(수학 문장) 개정에 맞춰 속성 조합 폼이 아니라 **문장 템플릿 팔레트**다:
- * 항목을 클릭하면 미리보기 버퍼에 문장이 추가되고, 버퍼는 직접 편집할 수 있다.
- * 적용 시 ```graph 펜스로 감싸 커서 위치에 삽입한다.
+ * 항목을 클릭하면 편집 버퍼에 문장이 추가되고, 버퍼는 직접 편집할 수 있으며
+ * 아래 미리보기가 게시물과 같은 FunctionGraph로 즉시 그려진다.
+ * 적용 시 DSL 텍스트를 넘기고, 에디터가 그래프 노드(<pre data-graph>)로 삽입·갱신한다.
  *
  * 자기 일관 원칙(구 카탈로그에서 계승): 항목 하나만 넣어도 파싱 가능한 문장이
  * 되도록, f나 param을 참조하는 템플릿은 버퍼에 해당 선언이 없으면 함께 추가한다.
@@ -221,14 +223,19 @@ const GROUPS: GroupDef[] = [
 ]
 
 interface GraphComposerProps {
-  onInsert: (text: string) => void
+  /** 기존 그래프 편집 시 현재 DSL — 없으면 새 그래프 삽입 */
+  initialSpec?: string
+  onApply: (spec: string) => void
   onClose: () => void
 }
 
-function GraphComposer({ onInsert, onClose }: GraphComposerProps) {
+function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
   const [groupKey, setGroupKey] = useState(GROUPS[0].key)
-  const [buffer, setBuffer] = useState('')
+  const [buffer, setBuffer] = useState(initialSpec ?? '')
   const [alertOpen, setAlertOpen] = useState(false)
+  // 타이핑 중 매 키 입력마다 그래프를 다시 그리지 않도록 미리보기는 지연 값으로
+  const preview = useDeferredValue(buffer.trim())
+  const editing = initialSpec !== undefined
 
   const group = GROUPS.find((g) => g.key === groupKey) ?? GROUPS[0]
 
@@ -249,7 +256,7 @@ function GraphComposer({ onInsert, onClose }: GraphComposerProps) {
       setAlertOpen(true)
       return
     }
-    onInsert('\n```graph\n' + buffer.trim() + '\n```\n')
+    onApply(buffer.trim())
     onClose()
   }
 
@@ -260,11 +267,11 @@ function GraphComposer({ onInsert, onClose }: GraphComposerProps) {
       <div
         className="graphdlg"
         role="dialog"
-        aria-label="그래프 삽입"
+        aria-label={editing ? '그래프 편집' : '그래프 삽입'}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="graphdlg__title">
-          GRAPH 삽입
+          {editing ? '그래프 편집' : '그래프 삽입'}
           <button type="button" className="graphdlg__close" onClick={onClose} aria-label="닫기">
             ✕
           </button>
@@ -301,7 +308,7 @@ function GraphComposer({ onInsert, onClose }: GraphComposerProps) {
             ))}
           </section>
           <section className="graphdlg__col">
-            <h4>미리보기 — 직접 편집 가능</h4>
+            <h4>DSL — 직접 편집 가능</h4>
             <textarea
               className="graphdlg__preview"
               value={buffer}
@@ -314,14 +321,21 @@ function GraphComposer({ onInsert, onClose }: GraphComposerProps) {
                 비우기
               </button>
             )}
+            <div className="graphdlg__live">
+              {preview ? (
+                <FunctionGraph spec={preview} />
+              ) : (
+                <p className="graphdlg__live-empty">문장을 추가하면 여기에 그래프가 그려집니다.</p>
+              )}
+            </div>
           </section>
         </div>
         <div className="graphdlg__footer">
           <button type="button" className="btn" onClick={onClose}>
             취소
           </button>
-          <button type="button" className="btn" onClick={apply}>
-            적용
+          <button type="button" className="btn btn--primary" onClick={apply}>
+            {editing ? '변경 적용' : '삽입'}
           </button>
         </div>
         {alertOpen && (

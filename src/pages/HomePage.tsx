@@ -1,42 +1,37 @@
 import { Link } from 'react-router-dom'
 import BookShelf from '../components/post/BookShelf'
 import PostList from '../components/post/PostList'
-import PageHero from '../components/widgets/PageHero'
 import { BOOK_CATEGORY } from '../lib/book'
+import { paths } from '../lib/posts'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { usePostIndex } from '../lib/usePostIndex'
 
-/** 홈 랜딩 — 워드마크 히어로 + 최신 글 미리보기 + 하단 미니 도서 진열장.
-    전체 목록·필터는 /posts(POST 메뉴), 전체 진열장은 /books(BOOK 메뉴) */
+/** 홈 — 최신 글(BOOK 제외) + 하단 미니 책장. 전체 목록은 /posts, 전체 책장은 /books */
 function HomePage() {
   const { posts, loading, error } = usePostIndex()
-  // BOOK 게시물(독서 기록)은 최신 글 미리보기에서 제외 — 하단 진열장에 따로 진열
-  const latest = posts.filter((p) => p.category !== BOOK_CATEGORY).slice(0, 4)
+  useDocumentTitle()
+  // BOOK 게시물(독서 기록)은 최신 글 목록에서 제외 — 하단 책장에 따로 진열
+  const latest = posts.filter((p) => p.category !== BOOK_CATEGORY).slice(0, 6)
   const books = posts.filter((p) => p.category === BOOK_CATEGORY).slice(0, 6)
+
+  if (loading) return <div className="loading">불러오는 중…</div>
+  if (error) return <div className="empty-note">{error}</div>
 
   return (
     <>
-      <PageHero title="NEPHTHYS BLOG" />
-      {loading && <div className="loading">LOADING</div>}
-      {error && <div className="empty-note">{error}</div>}
-      {!loading && !error && (
-        <section className="home-latest">
-          <h2 className="home-latest__title">LATEST POSTS</h2>
-          <PostList posts={latest} />
-          <div className="home-more">
-            <Link className="btn" to="/posts">
-              ALL POSTS →
-            </Link>
-          </div>
-        </section>
-      )}
-      {!loading && !error && books.length > 0 && (
-        <section className="home-books">
-          <h2 className="home-latest__title">BOOK SHELF</h2>
+      <section className="home-section">
+        <h2 className="section-title">최근 게시물</h2>
+        <PostList posts={latest} />
+        <div className="more-link">
+          <Link to={paths.posts}>모든 게시물 보기 →</Link>
+        </div>
+      </section>
+      {books.length > 0 && (
+        <section className="home-section">
+          <h2 className="section-title">책장</h2>
           <BookShelf books={books} mini />
-          <div className="home-more">
-            <Link className="btn" to="/books">
-              ALL BOOKS →
-            </Link>
+          <div className="more-link">
+            <Link to={paths.books}>모든 책 보기 →</Link>
           </div>
         </section>
       )}
