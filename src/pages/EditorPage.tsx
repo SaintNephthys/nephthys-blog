@@ -3,6 +3,7 @@ import BookCover from '../components/post/BookCover'
 import CategoryManager from '../components/editor/CategoryManager'
 import DeployDialog from '../components/editor/DeployDialog'
 import DrawComposer, { type DrawingApi } from '../components/editor/DrawComposer'
+import DsVizGuide from '../components/editor/DsVizGuide'
 import GraphGuide from '../components/editor/GraphGuide'
 import ProfileManager from '../components/editor/ProfileManager'
 import RichEditor, { type RichEditorHandle } from '../components/editor/rich/RichEditor'
@@ -365,7 +366,7 @@ function EditorPage() {
             ['posts', '글쓰기'],
             ['categories', '카테고리 관리'],
             ['profile', '프로필'],
-            ['guide', '그래프 문법'],
+            ['guide', '문법 가이드'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -385,7 +386,14 @@ function EditorPage() {
         <CategoryManager categories={allCategories} onChanged={handleCategoriesChanged} />
       )}
       {tab === 'profile' && <ProfileManager />}
-      {tab === 'guide' && <GraphGuide />}
+      {tab === 'guide' && (
+        <div className="guide-stack">
+          <h2 className="guide-stack__title">자료구조 시각화</h2>
+          <DsVizGuide />
+          <h2 className="guide-stack__title">인터랙티브 그래프</h2>
+          <GraphGuide />
+        </div>
+      )}
 
       {/* 탭을 오가도 작성 중인 글이 유지되도록 언마운트 대신 숨긴다 */}
       <div className={`editor${tab === 'posts' ? '' : ' editor--hidden'}`}>

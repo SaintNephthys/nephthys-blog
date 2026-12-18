@@ -9,13 +9,15 @@
  *                  data-size(1~99) = 기본 표시 크기(min(원본, 컨테이너 폭)) 대비 %
  *   수식           <span data-math="inline">LaTeX</span> · <div data-math="block">LaTeX</div>
  *   그래프         <pre data-graph>```graph DSL 문장들</pre>
+ *   자료구조 시각화  <pre data-dsviz>dsviz DSL (선언 + 연산 목록 — src/lib/dsviz/parse.ts)</pre>
  *   빈 문단        <p></p> — 에디터의 빈 줄. 게시물에서도 한 줄 높이를 차지한다
  * 규격은 게시물 파일에 영속되므로 하위 호환 확장(widening)만 허용한다.
  *
  * ── 공개 산출물 ──
  *   수식은 KaTeX HTML로, 코드는 highlight.js 토큰으로 **빌드 시점에** 렌더한다
  *   (클라이언트는 KaTeX·hljs JS를 받지 않는다). 그래프는 <div class="graph-embed"
- *   data-graph="DSL">로 바뀌어 클라이언트 PostBody가 FunctionGraph를 마운트한다.
+ *   data-graph="DSL">로 바뀌어 클라이언트 PostBody가 FunctionGraph를 마운트한다. 자료구조 시각화도
+ *   같은 방식으로 <div class="dsviz-embed" data-dsviz="DSL">이 되어 DsViz가 마운트된다.
  *   코드 블록은 언어 라벨·COPY 버튼·줄 번호 거터를 가진 .codeblock 래퍼로 감싼다.
  */
 import fs from 'node:fs'
@@ -131,6 +133,9 @@ function transformBlocks() {
       if (node.tagName === 'pre' && node.properties?.dataGraph !== undefined) {
         return [el('div', { className: ['graph-embed'], dataGraph: toString(node) }, [])]
       }
+      if (node.tagName === 'pre' && node.properties?.dataDsviz !== undefined) {
+        return [el('div', { className: ['dsviz-embed'], dataDsviz: toString(node) }, [])]
+      }
       if (node.tagName === 'table') {
         return [el('div', { className: ['table-wrap'] }, [node])]
       }
@@ -186,7 +191,8 @@ function collectOutline(tree) {
     if (node.type !== 'element' && node.type !== 'root') return
     if (node.type === 'element') {
       const cls = classesOf(node)
-      if (cls.includes('codeblock') || cls.includes('graph-embed') || cls.includes('math')) return
+      if (cls.includes('codeblock') || cls.includes('graph-embed') || cls.includes('dsviz-embed') || cls.includes('math'))
+        return
       const level = /^h([1-6])$/.exec(node.tagName)?.[1]
       if (level) {
         const label = toString(node).replace(/\s+/g, ' ').trim()

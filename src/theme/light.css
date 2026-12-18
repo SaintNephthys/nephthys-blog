@@ -1576,7 +1576,12 @@ a.meta-item--link:hover {
   margin: 0 0 1.5rem;
 }
 
-.post-content .graph-embed:empty {
+.post-content .dsviz-embed {
+  margin: 0 0 1.5rem;
+}
+
+.post-content .graph-embed:empty,
+.post-content .dsviz-embed:empty {
   min-height: 24rem;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-l);

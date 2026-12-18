@@ -4,6 +4,7 @@
  *   mathInline  <span data-math="inline">LaTeX</span>
  *   mathBlock   <div data-math="block">LaTeX</div>
  *   graph       <pre data-graph>DSL</pre>
+ *   dsviz       <pre data-dsviz>DSL</pre>  (자료구조 시각화 — src/lib/dsviz)
  *   image       <img src="파일명" alt="…" data-size="50">  (인라인 — <p><img><br>글</p> 왕복 보존)
  * 규격은 게시물 파일에 영속되므로 parseHTML/renderHTML은 widening만 허용한다.
  */
@@ -11,6 +12,7 @@ import { mergeAttributes, Node } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
 import { NodeSelection } from '@tiptap/pm/state'
 import { ReactNodeViewRenderer } from '@tiptap/react'
+import DsVizView from './DsVizView'
 import GraphView from './GraphView'
 import ImageView from './ImageView'
 import MathView from './MathView'
@@ -165,6 +167,60 @@ export const GraphNode = Node.create({
   addCommands() {
     return {
       insertGraph:
+        (spec) =>
+        ({ commands }) =>
+          commands.insertContent({ type: this.name, attrs: { spec } }),
+    }
+  },
+})
+
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    dsviz: {
+      insertDsViz: (spec: string) => ReturnType
+    }
+  }
+}
+
+export const DsVizNode = Node.create({
+  name: 'dsviz',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: true,
+
+  addAttributes() {
+    return { spec: { default: '', rendered: false } }
+  },
+
+  parseHTML() {
+    return [
+      {
+        tag: 'pre[data-dsviz]',
+        // 일반 코드 블록(pre) 규칙보다 먼저 매칭
+        priority: 100,
+        getAttrs: (el) => ({ spec: (el as HTMLElement).textContent ?? '' }),
+      },
+    ]
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    return ['pre', mergeAttributes(HTMLAttributes, { 'data-dsviz': '' }), node.attrs.spec]
+  },
+
+  addNodeView() {
+    // 재생 컨트롤·키보드(←/→/Space) 이벤트는 에디터가 가로채지 않는다
+    return ReactNodeViewRenderer(DsVizView, {
+      stopEvent: ({ event }) => {
+        const target = event.target as HTMLElement
+        return target.closest?.('.rdsviz__body, .rgraph__chips') != null && event.type !== 'dragstart'
+      },
+    })
+  },
+
+  addCommands() {
+    return {
+      insertDsViz:
         (spec) =>
         ({ commands }) =>
           commands.insertContent({ type: this.name, attrs: { spec } }),

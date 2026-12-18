@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import 'katex/dist/katex.min.css'
 import './theme/light.css'
 import './theme/graph.css'
+import './theme/dsviz.css'
 import { AppRoutes } from './App.tsx'
 import { primePostBody, primePostIndex, type PostIndex, type TocEntry } from './lib/posts'
 

@@ -9,7 +9,8 @@ interface PostContentProps {
 /**
  * 게시물 본문 — 빌드 산출 HTML을 그대로 꽂고, 상호작용이 필요한 부분만 붙인다:
  *   - .codeblock__copy 버튼: 위임 클릭 핸들러로 코드 복사
- *   - .graph-embed[data-graph]: FunctionGraph(React.lazy 청크 — d3는 그래프 있는 글에서만 로드)를 마운트
+ *   - .graph-embed[data-graph]: FunctionGraph(동적 import 청크 — d3는 그래프 있는 글에서만 로드)를 마운트
+ *   - .dsviz-embed[data-dsviz]: 자료구조 시각화 DsViz(동적 import 청크)를 마운트
  * data-post-html 속성은 hydration 시 main.tsx가 본문을 DOM에서 다시 읽는 표식이다.
  */
 function PostContent({ html }: PostContentProps) {
@@ -47,6 +48,17 @@ function PostContent({ html }: PostContentProps) {
         mounts.forEach((mount) => {
           const root = createRoot(mount)
           root.render(<FunctionGraph spec={mount.dataset.graph ?? ''} />)
+          roots.push(root)
+        })
+      })
+    }
+    const vizMounts = host.querySelectorAll<HTMLElement>('.dsviz-embed[data-dsviz]')
+    if (vizMounts.length > 0) {
+      void import('./dsviz/DsViz').then(({ default: DsViz }) => {
+        if (cancelled) return
+        vizMounts.forEach((mount) => {
+          const root = createRoot(mount)
+          root.render(<DsViz spec={mount.dataset.dsviz ?? ''} />)
           roots.push(root)
         })
       })

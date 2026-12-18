@@ -1,0 +1,581 @@
+/* ============================================================
+   자료구조 시각화(DsViz) — 공개 게시물·에디터 공용.
+   |코드 패널|칸 애니메이션 + 변수·설명·출력| + 하단 재생 컨트롤.
+   칸 강조색은 아래 --dsviz-* 변수만 사용한다.
+   ============================================================ */
+
+.dsviz {
+  --cell: 3rem;
+  --gap: 0.45rem;
+  --dsviz-select: #0969da;
+  --dsviz-read: #8250df;
+  --dsviz-write: #1a7f37;
+  --dsviz-compare: #bf8700;
+  --dsviz-remove: #cf222e;
+  --dsviz-move-ms: 520ms;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  background: var(--bg);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+  line-height: 1.5;
+  container-type: inline-size;
+}
+
+.dsviz:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dsviz__head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.dsviz__title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 0.875rem;
+  color: var(--heading);
+}
+
+.dsviz__badge {
+  padding: 0 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+}
+
+.dsviz__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  min-height: 18rem;
+}
+
+/* ---- 코드 패널 ---- */
+
+.dsviz__code {
+  max-height: 26rem;
+  overflow: auto;
+  padding: 0.6rem 0;
+  border-right: 1px solid var(--border);
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.7;
+}
+
+.dsviz__line {
+  display: flex;
+  min-width: max-content;
+  border-left: 3px solid transparent;
+  transition: background 0.2s ease;
+}
+
+.dsviz .dsviz__line code {
+  /* 본문 인라인 코드 스타일(.post-content code)이 덧씌워지지 않게 초기화 */
+  padding: 0 1rem 0 0.75rem;
+  border-radius: 0;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+  white-space: pre;
+  color: var(--heading);
+}
+
+.dsviz__ln {
+  flex-shrink: 0;
+  width: 2.4rem;
+  padding-right: 0.5rem;
+  text-align: right;
+  color: var(--text-faint);
+  user-select: none;
+}
+
+/* 함수를 부른 main 줄 — 지금 어디서 들어왔는지 */
+.dsviz__line.is-caller {
+  border-left-color: var(--border-strong);
+  background: rgba(208, 215, 222, 0.35);
+}
+
+/* 지금 실행 중인 줄 */
+.dsviz__line.is-active {
+  border-left-color: var(--accent);
+  background: rgba(84, 174, 255, 0.22);
+}
+
+.dsviz__line.is-active .dsviz__ln {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* ---- 무대 ---- */
+
+.dsviz__stage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 1rem;
+}
+
+.dsviz__scroll {
+  overflow-x: auto;
+  padding: 0.25rem 0.1rem 0.4rem;
+}
+
+.dsviz__grid {
+  /* 칸 크기는 무대 폭(2열일 때 블록의 약 48%)에 맞춰 1.8~3rem 사이에서 자동 조정 — 용량이 커도 잘리지 않는다 */
+  --cell: clamp(1.8rem, calc((48cqi - 2.5rem) / var(--n) - var(--gap)), 3rem);
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), var(--cell));
+  grid-template-rows: 1.6rem var(--cell) 1.2rem;
+  column-gap: var(--gap);
+  width: max-content;
+  margin: 0 auto;
+}
+
+/* 스택 — 아래(0번)에서 위로 쌓는 세로 배치: |인덱스|칸|포인터| */
+.dsviz__grid--v {
+  --cell: 2.6rem;
+  grid-template-columns: 2.2rem var(--cell) 3.2rem;
+  grid-template-rows: repeat(var(--n), var(--cell));
+  row-gap: var(--gap);
+  column-gap: 0.4rem;
+}
+
+.dsviz__cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: clamp(0.7rem, calc(var(--cell) * 0.34), 1rem);
+  font-weight: 600;
+  color: var(--heading);
+  transition: border-color 0.2s ease, background 0.2s ease, opacity 0.2s ease;
+}
+
+/* 유효 범위 밖 칸 — 남아 있는 값은 쓰레기값처럼 흐리게 */
+.dsviz__cell.is-inactive {
+  border-style: dashed;
+  background: var(--bg-subtle);
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.dsviz__cell.is-select {
+  border-color: var(--dsviz-select);
+  background: #ddf4ff;
+  animation: dsviz-glow 1.2s ease-in-out infinite;
+}
+
+.dsviz__cell.is-read {
+  border-color: var(--dsviz-read);
+  background: #fbefff;
+}
+
+.dsviz__cell.is-write {
+  border-color: var(--dsviz-write);
+  background: #dafbe1;
+  animation: dsviz-pop 0.35s ease-out;
+}
+
+.dsviz__cell.is-compare {
+  border-color: var(--dsviz-compare);
+  background: #fff8c5;
+}
+
+.dsviz__cell.is-found {
+  border-color: var(--dsviz-write);
+  background: #dafbe1;
+  animation: dsviz-glow-found 1.2s ease-in-out infinite;
+}
+
+.dsviz__cell.is-remove {
+  border-color: var(--dsviz-remove);
+  background: #ffebe9;
+}
+
+.dsviz__cell.is-remove .dsviz__value {
+  text-decoration: line-through;
+}
+
+.dsviz__cell.is-init {
+  animation: dsviz-fade 0.5s ease-out;
+}
+
+/* 이동 도착 칸 — 유령 칸이 닿는 시점에 새 값이 나타난다 */
+.dsviz__cell.is-arriving .dsviz__value {
+  animation: dsviz-arrive var(--dsviz-move-ms) step-end;
+}
+
+.dsviz__ghost {
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--dsviz-read);
+  border-radius: var(--radius-m);
+  background: #fbefff;
+  font-family: var(--font-mono);
+  font-size: clamp(0.7rem, calc(var(--cell) * 0.34), 1rem);
+  font-weight: 600;
+  color: var(--heading);
+  box-shadow: 0 6px 14px rgba(31, 35, 40, 0.18);
+  pointer-events: none;
+  animation:
+    dsviz-move var(--dsviz-move-ms) ease-in-out forwards,
+    dsviz-vanish 1ms linear var(--dsviz-move-ms) forwards;
+}
+
+.dsviz__index {
+  align-self: start;
+  justify-self: center;
+  padding-top: 0.15rem;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--text-faint);
+}
+
+.dsviz__grid--v .dsviz__index {
+  align-self: center;
+  justify-self: end;
+  padding-top: 0;
+}
+
+.dsviz__ptr {
+  align-self: end;
+  justify-self: center;
+  padding: 0 0.35rem;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  transform: translateY(-0.2rem);
+}
+
+.dsviz__ptr::after {
+  content: '';
+  position: absolute;
+}
+
+.dsviz__grid:not(.dsviz__grid--v) .dsviz__ptr {
+  position: relative;
+}
+
+.dsviz__grid:not(.dsviz__grid--v) .dsviz__ptr::after {
+  left: 50%;
+  bottom: -0.3rem;
+  margin-left: -0.25rem;
+  border: 0.25rem solid transparent;
+  border-top-color: var(--ink);
+  border-bottom: 0;
+}
+
+.dsviz__grid--v .dsviz__ptr {
+  position: relative;
+  align-self: center;
+  justify-self: start;
+  transform: translateX(0.35rem);
+}
+
+.dsviz__grid--v .dsviz__ptr::after {
+  top: 50%;
+  left: -0.3rem;
+  margin-top: -0.25rem;
+  border: 0.25rem solid transparent;
+  border-right-color: var(--ink);
+  border-left: 0;
+}
+
+.dsviz__vars {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.dsviz__var {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.05rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--heading);
+}
+
+.dsviz__var-name {
+  color: var(--text-muted);
+}
+
+.dsviz__var-name::after {
+  content: ' =';
+}
+
+.dsviz__desc {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-m) var(--radius-m) 0;
+  background: var(--accent-soft);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--heading);
+}
+
+.dsviz__desc--fail {
+  border-left-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.dsviz__desc--done {
+  border-left-color: var(--success);
+  background: var(--success-soft);
+}
+
+.dsviz__out {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin-top: auto;
+  padding: 0.35rem 0.65rem;
+  border-radius: var(--radius-m);
+  background: var(--ink);
+  color: #e6edf3;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+}
+
+.dsviz__out-label {
+  font-size: 0.6875rem;
+  color: #8c959f;
+}
+
+.dsviz__out-empty {
+  color: #6e7781;
+}
+
+/* ---- 재생 컨트롤 ---- */
+
+.dsviz__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.dsviz__controls button {
+  display: grid;
+  place-items: center;
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+  color: var(--heading);
+  font-size: 0.8125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dsviz__controls button:hover:not(:disabled) {
+  background: var(--bg-muted);
+}
+
+.dsviz__controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dsviz__controls .dsviz__play {
+  min-width: 2.6rem;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.dsviz__controls .dsviz__play:hover:not(:disabled) {
+  background: #0860c7;
+}
+
+.dsviz__scrub {
+  flex: 1;
+  min-width: 4rem;
+  accent-color: var(--accent);
+}
+
+.dsviz__count {
+  min-width: 4.2rem;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.dsviz__speed {
+  height: 2rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--text);
+}
+
+/* ---- 오류 ---- */
+
+.dsviz--error {
+  border-color: var(--danger);
+}
+
+.dsviz--error .dsviz__head {
+  background: var(--danger-soft);
+}
+
+.dsviz__error {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+
+/* ---- 애니메이션 ---- */
+
+@keyframes dsviz-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.25), 0 0 10px rgba(9, 105, 218, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(9, 105, 218, 0.35), 0 0 22px rgba(9, 105, 218, 0.65);
+  }
+}
+
+@keyframes dsviz-glow-found {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px rgba(26, 127, 55, 0.25), 0 0 10px rgba(26, 127, 55, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(26, 127, 55, 0.35), 0 0 22px rgba(26, 127, 55, 0.6);
+  }
+}
+
+@keyframes dsviz-pop {
+  0% {
+    transform: scale(0.88);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes dsviz-fade {
+  from {
+    opacity: 0;
+    transform: translateY(0.4rem);
+  }
+}
+
+@keyframes dsviz-move {
+  from {
+    transform: translate(0, 0);
+  }
+  35% {
+    transform: translate(0, -0.9rem);
+  }
+  70% {
+    transform: translate(var(--dx), -0.9rem);
+  }
+  to {
+    transform: translate(var(--dx), 0);
+  }
+}
+
+@keyframes dsviz-vanish {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes dsviz-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 좁은 폭 — 코드 위, 무대 아래로 쌓는다 */
+@container (max-width: 680px) {
+  .dsviz__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dsviz__code {
+    max-height: 15rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .dsviz {
+    --gap: 0.35rem;
+  }
+
+  .dsviz__grid:not(.dsviz__grid--v) {
+    --cell: clamp(1.6rem, calc((100cqi - 2.5rem) / var(--n) - var(--gap)), 2.8rem);
+  }
+}
+
+/* 아주 좁은 폭 — 진행 막대를 둘째 줄로 내려 버튼·속도 선택이 잘리지 않게 */
+@container (max-width: 460px) {
+  .dsviz__controls {
+    flex-wrap: wrap;
+  }
+
+  .dsviz__scrub {
+    order: 10;
+    flex-basis: 100%;
+  }
+
+  .dsviz__count {
+    margin-left: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsviz__cell,
+  .dsviz__ghost,
+  .dsviz__value {
+    animation: none !important;
+  }
+}

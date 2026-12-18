@@ -9,6 +9,8 @@ export interface RichEditorEnv {
   assetBase: string
   /** 그래프 작성 창 열기 — initialSpec이 있으면 편집, apply가 결과를 반영한다 */
   openGraph: (initialSpec: string | undefined, apply: (spec: string) => void) => void
+  /** 자료구조 시각화 작성 창 열기 — initialSpec이 있으면 편집 */
+  openDsViz: (initialSpec: string | undefined, apply: (spec: string) => void) => void
   /** 로컬 도형 SVG 재편집 (DrawComposer) */
   editDrawing: (fileName: string) => void
 }
@@ -16,6 +18,7 @@ export interface RichEditorEnv {
 export const RichEditorContext = createContext<RichEditorEnv>({
   assetBase: '',
   openGraph: () => {},
+  openDsViz: () => {},
   editDrawing: () => {},
 })
 

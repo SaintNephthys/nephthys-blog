@@ -12,6 +12,7 @@ interface RichToolbarProps {
   editor: Editor
   onPickImages: (files: File[]) => void
   onInsertGraph: () => void
+  onInsertDsViz: () => void
   onOpenDrawing: () => void
 }
 
@@ -46,6 +47,7 @@ const I = {
   mathInline: svg('M11.5 3.5h-6l3 4.5-3 4.5h6'),
   mathBlock: svg('M2 2.5h12v11H2zM10 5h-4l2 3-2 3h4'),
   graph: svg('M2.5 2.5v11h11M4.5 11c1.5-6 3-6 4.5-2s2.5 2 3.5-4'),
+  dsviz: svg('M1.5 9.5h13v4h-13zM4.75 9.5v4M8 9.5v4M11.25 9.5v4M8 2.5v4.5M6 5l2 2 2-2'),
   shape: svg('M2.5 9.5h5v4h-5zM10.5 2.5l3 5h-6z', <circle cx="11" cy="11.5" r="2" />),
   clear: svg('M3 3.5h8M7 3.5l-2 9M9.5 9.5l4 4M13.5 9.5l-4 4'),
   undo: svg('M5.5 4 2.5 7l3 3M2.5 7h7a4 4 0 0 1 0 8H8'),
@@ -56,7 +58,7 @@ const I = {
  * 블로그 에디터 서식 도구바 — 선택 영역/커서 위치에 바로 적용된다.
  * 단축키(Ctrl/⌘+B·I·U, Ctrl/⌘+Alt+1~3 등)와 마크다운식 입력 규칙(`# `, `- `, `> `, ``` 등)도 함께 동작한다.
  */
-function RichToolbar({ editor, onPickImages, onInsertGraph, onOpenDrawing }: RichToolbarProps) {
+function RichToolbar({ editor, onPickImages, onInsertGraph, onInsertDsViz, onOpenDrawing }: RichToolbarProps) {
   const fileRef = useRef<HTMLInputElement>(null)
   const s = useEditorState({
     editor,
@@ -158,6 +160,7 @@ function RichToolbar({ editor, onPickImages, onInsertGraph, onOpenDrawing }: Ric
         {btn(I.mathInline, '인라인 수식', () => chain().insertMath(false).run())}
         {btn(I.mathBlock, '블록 수식', () => chain().insertMath(true).run())}
         {btn(I.graph, '그래프', onInsertGraph)}
+        {btn(I.dsviz, '자료구조 시각화 (코드 + 동작 애니메이션)', onInsertDsViz)}
         {btn(I.shape, '도형 그리기 (SVG)', onOpenDrawing)}
         <span className="rtoolbar__sep" />
         {btn(I.clear, '서식 지우기', () => chain().unsetAllMarks().clearNodes().run())}

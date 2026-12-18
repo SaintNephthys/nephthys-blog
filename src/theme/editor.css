@@ -873,6 +873,17 @@
   }
 }
 
+.guide-stack__title {
+  margin: 1.5rem 0 0.75rem;
+  font-family: var(--font-heading);
+  font-size: 1.15rem;
+  color: var(--heading);
+}
+
+.guide-stack__title:first-child {
+  margin-top: 0.25rem;
+}
+
 .graph-guide {
   display: flex;
   flex-direction: column;

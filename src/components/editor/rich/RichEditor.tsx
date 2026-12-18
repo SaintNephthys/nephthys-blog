@@ -6,9 +6,10 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { common, createLowlight } from 'lowlight'
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import DsVizComposer from '../DsVizComposer'
 import GraphComposer from '../GraphComposer'
 import { RichEditorContext, type RichEditorEnv } from './context'
-import { GraphNode, MathBlock, MathInline, PostImage } from './nodes'
+import { DsVizNode, GraphNode, MathBlock, MathInline, PostImage } from './nodes'
 import RichToolbar from './RichToolbar'
 
 const lowlight = createLowlight(common)
@@ -48,6 +49,10 @@ function RichEditor({
     initialSpec?: string
     apply: (spec: string) => void
   } | null>(null)
+  const [dsvizDlg, setDsvizDlg] = useState<{
+    initialSpec?: string
+    apply: (spec: string) => void
+  } | null>(null)
 
   // useEditor 옵션은 생성 시점에 고정되므로 콜백은 ref로 최신값을 참조한다
   const onChangeRef = useRef(onChange)
@@ -70,6 +75,7 @@ function RichEditor({
       MathInline,
       MathBlock,
       GraphNode,
+      DsVizNode,
       Placeholder.configure({ placeholder: '내용을 입력하세요…  (이미지는 붙여넣기·끌어다 놓기로 추가)' }),
     ],
     content: initialContent,
@@ -114,6 +120,7 @@ function RichEditor({
     () => ({
       assetBase,
       openGraph: (initialSpec, apply) => setGraphDlg({ initialSpec, apply }),
+      openDsViz: (initialSpec, apply) => setDsvizDlg({ initialSpec, apply }),
       editDrawing: (fileName) => onOpenDrawing(fileName),
     }),
     [assetBase, onOpenDrawing],
@@ -130,6 +137,9 @@ function RichEditor({
           onInsertGraph={() =>
             setGraphDlg({ apply: (spec) => editor.chain().focus().insertGraph(spec).run() })
           }
+          onInsertDsViz={() =>
+            setDsvizDlg({ apply: (spec) => editor.chain().focus().insertDsViz(spec).run() })
+          }
           onOpenDrawing={() => onOpenDrawing(null)}
         />
         <EditorContent editor={editor} />
@@ -139,6 +149,13 @@ function RichEditor({
           initialSpec={graphDlg.initialSpec}
           onApply={graphDlg.apply}
           onClose={() => setGraphDlg(null)}
+        />
+      )}
+      {dsvizDlg && (
+        <DsVizComposer
+          initialSpec={dsvizDlg.initialSpec}
+          onApply={dsvizDlg.apply}
+          onClose={() => setDsvizDlg(null)}
         />
       )}
     </RichEditorContext.Provider>
