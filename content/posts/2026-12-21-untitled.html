@@ -1,0 +1,107 @@
+---
+title: 261221_TIL
+date: '2026-12-21'
+tags:
+  - TIL
+  - Git
+  - Perceptron
+summary: 다시 되돌아 보는 Git의 기초 (2)와 신경망 기초
+category: TIL
+---
+<h1>뭘 했었나..?</h1>
+<ul><li><p>12/18에 배운 내용 간단히 Review</p><ul><li><p>Staging, Commit, push</p></li></ul></li><li><p>remote repository 연결</p></li><li><p>remote push-pull 사용 흐름</p></li><li><p>Clone</p></li><li><p>.env와 .gitignore</p></li><li><p>fetch</p></li><li><p>pull --rebase</p></li><li><p>Pull Request</p></li><li><p>Perceptron과 XOR</p></li></ul>
+<p></p>
+<h1>Review</h1>
+<p><img src="image.webp" alt=""></p>
+<ul><li><p>파일 수정, add (혹은 -am 옵션), commit의 기본적인 사용 흐름</p></li></ul>
+<p></p>
+<p></p>
+<p><img src="image-2.webp" alt=""></p>
+<ul><li><p>reset --soft HEAD~[n] 으로 soft reset시 마지막 commit이 취소되며, 변경 사항이 staging됨</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p><img src="image-3.webp" alt=""></p>
+<ul><li><p>reset --hard HEAD~[n] 으로 hard reset시에는 변경 사항까지 캔슬됨</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p><img src="image-4.webp" alt=""></p>
+<ul><li><p>branch 생성 및 switch의 일반적인 사용 흐름.</p></li><li><p>switch -c 옵션으로 사용시, branch를 바로 생성하며 switch도 가능</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p><img src="image-5.webp" alt=""></p>
+<ul><li><p>merge는 병합하려는 branch를 현재 branch에 합침</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<h1>remote repository 연결</h1>
+<p><img src="image-8.webp" alt=""></p>
+<ul><li><p>remote 연결의 경우 repo 생성, 연결 branch명 통일, remote add의 작업 순서로 크게 볼 수 있음</p></li><li><p>origin도 하나의 alias임. remote를 지칭함</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<h1>pull-push 사용 흐름</h1>
+<p><img src="image-9.webp" alt=""></p>
+<ul><li><p>push하려는 repo에서 push할 remote와 branch를 지정해 push 할 수 있음</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p><img src="image-11.webp" alt=""></p>
+<ul><li><p>다른 repo에서 작업중이던 내용을 pull하여 받아오던 중 충돌 발생시, origin의 내용을 우선으로 채택함</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<h1>Clone</h1>
+<p></p>
+<p><img src="image-12.webp" alt=""></p>
+<ul><li><p>clone의 경우 해당 repo와 commit, branch 이력을 통채로 받아옴</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<h1>.env .gitignore</h1>
+<p><img src="image-6.webp" alt=""></p>
+<ul><li><p>예민한 정보는 .env에 포함</p></li><li><p>무시할 파일 목록은 .gitignore에 추가함</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<h1>Fetch</h1>
+<p><img src="image-7.webp" alt=""></p>
+<ul><li><p>pull = fetch + merge임</p></li><li><p>fetch는 commit merge 없이 단순히 정보만 받아옴</p></li></ul>
+<p></p>
+<p></p>
+<h1>pull --rebase</h1>
+<p><img src="image-13.webp" alt=""></p>
+<ul><li><p>이미지처럼 remote에도 서로 다른 commit이 생겼으며, local에도 서로 다른 commit이 생겼을 때 사용 가능</p></li><li><p>크게 다음의 흐름을 가짐</p><ul><li><p>git status, git diff로 충돌 상태 확인</p></li><li><p>에디터로 충돌 파일 수정 및 저장</p></li><li><p>staging 및 rebase --continue</p></li><li><p>commit message 수정</p></li><li><p>commit 상태 확인</p></li><li><p>remote에 push</p></li></ul></li></ul>
+<p></p>
+<h1>Pull Request</h1>
+<p><img src="image-14.webp" alt=""></p>
+<ul><li><p>협력자에게 별개의 branch에서 수정 및 push후 병합을 요청하는 행위</p></li><li><p>push 후 GitHub에서 Pull Request 창을 열어 요청함</p></li><li><p>base branch (주로 main/master)와 compare branch (주로 feature/...)를 설정후 commit 상태와 내용을 검토</p></li><li><p>Pull Request Message를 작성 후 Create Pull Request로 요청을 보냄</p></li><li><p>협력자는 GitHub Pull Request 페이지에서 해당 요청을 보고 수락/수정 요청/병합이 가능</p></li><li><p>병합 후에 compare branch는 base branch로 병합되고, 병합 commit이 새로 생김</p></li><li><p>이후 local에도 pull하여 반영</p></li></ul>
+<p></p>
+<p></p>
+<h1>Perceptron과 XOR 문제</h1>
+<p><img src="image-16.webp" alt="" data-size="50"></p>
+<ul><li><p>perceptron은 최초의 Neural Network</p></li><li><p>HW 적으로 구현되기도 하였음</p></li><li><p>입력 x에 대해 가중 합을 구하고 활성 함수를 통과시켜 동작</p></li><li><p>선형 분류기이므로 linear 문제는 잘 풀었으나, non-linear 문제는 풀지 못하였음</p><ul><li><p>대표적인 문제가 XOR 문제</p></li></ul></li><li><p>이 경우 Perceptron을 2개 이상의 layer로 쌓아 비선형 분류기로 구성하여 해결함</p></li></ul>
+<p></p>
+<p><img src="image-17.webp" alt="" data-size="50"></p>
+<ul><li><p>해당 LFF(다중 피드 포워드 신경망)에서 수식은 다음과 같음</p></li></ul>
+<div data-math="block">\sigma(x) = \frac{1}{1+e^{-z}}
+
+\\
+y = \sigma(w_{31}h_1+w_{32}h_2+b)
+  \\
+
+h_1 = \sigma(w_{11}x_1+w_{21}x_2+b)
+\\
+h_2=\sigma(w_{12}x_1+w_{22}x_2+b)</div>
+<ul><li><p>해당 LFF의 weight와 bias를 대입하여 풀이시 결과는 다음과 같음</p></li></ul>
+<table><tbody><tr><th><p>x_1</p></th><th><p>x_2</p></th><th><p>h_1</p></th><th><p>h_2</p></th><th><p>y</p></th></tr><tr><td><p>0</p></td><td><p>1</p></td><td><p>1</p></td><td><p>1</p></td><td><p>1</p></td></tr><tr><td><p>1</p></td><td><p>0</p></td><td><p>1</p></td><td><p>1</p></td><td><p>1</p></td></tr><tr><td><p>0</p></td><td><p>0</p></td><td><p>0</p></td><td><p>1</p></td><td><p>0</p></td></tr><tr><td><p>1</p></td><td><p>1</p></td><td><p>1</p></td><td><p>0</p></td><td><p>0</p></td></tr></tbody></table>
+<ul><li><p>x_1과 x_2가 배타적 관계일때만 결과 y에서 1이 출력되므로 XOR 구분에 성공함</p></li><li><p>진리표를 부분으로 나누어 관찰하면 다음의 양상이 보임</p><ul><li><p>h_1, h_2, y간의 관계는 AND로 표현 가능함 -&gt; y = AND(h_1, h_2)</p></li><li><p>x_1, x_2와 h_1간의 관계는 OR로 표현 가능함 -&gt; h_1 = OR(x_1, x_2)</p></li><li><p>x_1, x_2와 h_2간의 관계는 NAND로 표현 가능함 -&gt; h_2 = NAND(x_1, x_2)</p></li></ul></li><li><p>따라서 XOR = AND(OR(x1, x2), NAND(x1, x2))로 표현할 수 있음.</p></li></ul>
