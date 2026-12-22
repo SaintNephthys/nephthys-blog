@@ -25,6 +25,8 @@ export interface DeployPreview {
   publish: string[]
   unpublish: string[]
   update: string[]
+  /** 주소(slug)가 바뀐 공개 게시물 — "제목 (옛 slug → 새 slug)" */
+  rename: string[]
   drafts: string[]
   /** 게시물 외 사이트 설정 변경 (예: 프로필 이미지) */
   site: string[]
@@ -46,11 +48,25 @@ export function getPost(slug: string): Promise<EditorPost> {
   return request(`/api/posts/${encodeURIComponent(slug)}`)
 }
 
-export function savePost(post: EditorPost): Promise<{ ok: boolean }> {
+export interface SavePostResult {
+  ok: boolean
+  /** 서버가 기록한 본문 — 주소 변경 시 자기 참조 링크·이미지 파일명이 고쳐졌을 수 있다 */
+  content: string
+  /** 주소 변경으로 내부 링크가 갱신된 다른 게시물의 제목 */
+  relinked: string[]
+  /** 주소 변경으로 이름이 바뀐 이미지 파일 수 */
+  renamedImages: number
+}
+
+/**
+ * 게시물 저장. renameFrom(저장된 옛 slug)이 post.slug와 다르면 서버가 주소 변경을 함께 수행한다 —
+ * 게시물 파일·이미지 디렉터리 이동 + 이미지 파일명 변경(<새 slug>-<원래 이름>) + 모든 게시물의 내부 링크(/post/<옛 slug>/) 갱신.
+ */
+export function savePost(post: EditorPost, renameFrom?: string | null): Promise<SavePostResult> {
   return request(`/api/posts/${encodeURIComponent(post.slug)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(post),
+    body: JSON.stringify(renameFrom && renameFrom !== post.slug ? { ...post, renameFrom } : post),
   })
 }
 

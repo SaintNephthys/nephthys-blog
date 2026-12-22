@@ -41,6 +41,9 @@ function today(): string {
 type EditMode = 'visual' | 'html'
 type EditorTab = 'posts' | 'categories' | 'profile' | 'guide'
 
+/** 주소(slug) 규칙 — 서버(scripts/editor-plugin.mjs SLUG_RE)와 같은 패턴 */
+const SLUG_RE = /^[A-Za-z0-9가-힣][A-Za-z0-9가-힣._-]*$/
+
 interface StatusMessage {
   text: string
   error?: boolean
@@ -53,7 +56,10 @@ function EditorPage() {
   const [filter, setFilter] = useState('')
   const [allCategories, setAllCategories] = useState<CategoryInfo[]>([])
   const [form, setForm] = useState<EditorPost | null>(null)
-  const [isNew, setIsNew] = useState(false)
+  // 서버에 저장된 주소(slug) — null이면 아직 저장 전인 새 글. 주소 입력란(form.slug)과 다르면
+  // 다음 저장 때 주소 변경(파일·이미지 디렉터리 이동 + 다른 글의 내부 링크 갱신)이 함께 일어난다.
+  const [savedSlug, setSavedSlug] = useState<string | null>(null)
+  const isNew = savedSlug === null
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<StatusMessage | null>(null)
@@ -121,7 +127,7 @@ function EditorPage() {
 
   const openPost = (post: EditorPost, fresh: boolean) => {
     setForm(post)
-    setIsNew(fresh)
+    setSavedSlug(fresh ? null : post.slug)
     setDirty(fresh)
     setMode('visual')
     setEditorGen((g) => g + 1)
@@ -155,24 +161,48 @@ function EditorPage() {
     )
   }
 
-  const save = async (overrides?: Partial<EditorPost>): Promise<boolean> => {
-    if (!form) return false
-    const post: EditorPost = { ...form, ...overrides, content: formatPostHtml(form.content) }
+  /** 저장 — 성공하면 저장된 slug, 실패·취소면 null. 주소가 바뀌었으면 주소 변경을 함께 수행한다. */
+  const save = async (overrides?: Partial<EditorPost>): Promise<string | null> => {
+    if (!form) return null
+    const slug = form.slug.trim()
+    const post: EditorPost = { ...form, ...overrides, slug, content: formatPostHtml(form.content) }
+    const renameFrom = savedSlug !== null && slug !== savedSlug ? savedSlug : null
+    if (!SLUG_RE.test(slug)) {
+      setStatus({ text: `주소에 쓸 수 없는 문자가 있습니다: ${slug || '(빈 값)'}`, error: true })
+      return null
+    }
+    if (
+      renameFrom &&
+      !form.draft &&
+      !window.confirm(
+        `발행된 글의 주소를 바꿉니다.\n${renameFrom} → ${slug}\n\n` +
+          '다른 게시물의 내부 링크는 자동으로 갱신되지만, 배포 후에는 기존 URL(외부 공유 링크·검색 결과)이 더 이상 열리지 않습니다.',
+      )
+    ) {
+      return null
+    }
     setBusy(true)
     try {
-      await savePost(post)
-      setForm(post)
-      setIsNew(false)
+      const result = await savePost(post, renameFrom)
+      setForm({ ...post, content: result.content })
+      setSavedSlug(slug)
       setDirty(false)
+      const time = new Date().toLocaleTimeString('ko-KR', { hour12: false })
       setStatus({
-        text: `저장됨 ${new Date().toLocaleTimeString('ko-KR', { hour12: false })}${post.draft ? ' (초안)' : ''}`,
+        text: renameFrom
+          ? `주소 변경됨 ${renameFrom} → ${slug}` +
+            (result.renamedImages > 0 ? ` · 이미지 이름 변경 ${result.renamedImages}개` : '') +
+            (result.relinked.length > 0 ? ` · 링크 갱신 ${result.relinked.length}개 글` : '')
+          : `저장됨 ${time}${post.draft ? ' (초안)' : ''}`,
       })
+      // 이미지 경로(assetBase)와 자기 참조 링크가 바뀌었으므로 에디터를 새 본문으로 다시 띄운다
+      if (renameFrom) setEditorGen((g) => g + 1)
       await Promise.all([refreshList(), refreshCategories()])
       invalidatePostIndex() // 공개 인덱스 사용처(목록·패널) 즉시 갱신
-      return true
+      return slug
     } catch (err) {
       setStatus({ text: (err as Error).message, error: true })
-      return false
+      return null
     } finally {
       setBusy(false)
     }
@@ -199,12 +229,14 @@ function EditorPage() {
     if (!form) return
     const images = files.filter((f) => f.type.startsWith('image/'))
     if (images.length === 0) return
-    if (isNew && !(await save())) return
+    // 저장된 글은 저장된 주소의 디렉터리로 올린다(입력 중인 새 주소는 저장 시 디렉터리째 따라간다)
+    const slug = savedSlug ?? (await save())
+    if (!slug) return
     setBusy(true)
     try {
       for (const file of images) {
         setStatus({ text: `이미지 업로드 중… ${file.name}` })
-        const { file: saved } = await uploadImage(form.slug, file)
+        const { file: saved } = await uploadImage(slug, file)
         richRef.current?.insertImage(saved)
       }
       setStatus({ text: `이미지 ${images.length}개 업로드 완료` })
@@ -217,13 +249,16 @@ function EditorPage() {
 
   /** 도형 모달 위임 — 저장(신규는 커서에 삽입, 덮어쓰기는 삽입 생략)·목록·불러오기 */
   const drawingApi: DrawingApi = {
-    save: async (svgText, baseName, overwrite) => {
+    save: async (svgText, baseName, overwriteRequested) => {
       if (!form) return false
-      if (isNew && !(await save())) return false
+      const slug = savedSlug ?? (await save())
+      if (!slug) return false
       setBusy(true)
       try {
+        // 임시 저장본이 기억하는 파일이 주소 변경으로 이름이 바뀌었으면 덮어쓸 대상이 없다 — 새 이미지로 삽입
+        const overwrite = overwriteRequested && (await listImages(slug)).files.includes(`${baseName}.svg`)
         const file = new File([svgText], `${baseName}.svg`, { type: 'image/svg+xml' })
-        const { file: saved } = await uploadImage(form.slug, file, overwrite)
+        const { file: saved } = await uploadImage(slug, file, overwrite)
         if (!overwrite) richRef.current?.insertImage(saved)
         setStatus({ text: `도형 SVG ${overwrite ? '덮어쓰기' : '저장'} 완료 — ${saved}` })
         // 덮어쓴 이미지가 에디터에 바로 반영되도록 다시 띄운다(브라우저 이미지 캐시 회피)
@@ -237,14 +272,14 @@ function EditorPage() {
       }
     },
     list: async () => {
-      if (!form) return []
-      const { files } = await listImages(form.slug)
+      if (!savedSlug) return []
+      const { files } = await listImages(savedSlug)
       return files
     },
     load: async (name) => {
-      if (!form || name.includes('/') || name.includes('..')) return null
+      if (!savedSlug || name.includes('/') || name.includes('..')) return null
       const res = await fetch(
-        `${import.meta.env.BASE_URL}posts/images/${encodeURIComponent(form.slug)}/${encodeURIComponent(name)}`,
+        `${import.meta.env.BASE_URL}posts/images/${encodeURIComponent(savedSlug)}/${encodeURIComponent(name)}`,
         { cache: 'no-store' },
       )
       return res.ok ? res.text() : null
@@ -259,12 +294,13 @@ function EditorPage() {
   }
 
   const removePost = async () => {
-    if (!form || isNew) return
-    if (!window.confirm(`"${form.title || form.slug}" 게시물을 삭제할까요?`)) return
+    if (!form || !savedSlug) return
+    if (!window.confirm(`"${form.title || savedSlug}" 게시물을 삭제할까요?`)) return
     setBusy(true)
     try {
-      await deletePost(form.slug)
+      await deletePost(savedSlug)
       setForm(null)
+      setSavedSlug(null)
       setDirty(false)
       setStatus({ text: '삭제됨' })
       await Promise.all([refreshList(), refreshCategories()])
@@ -355,7 +391,12 @@ function EditorPage() {
     : posts
   const drafts = visible.filter((p) => p.draft)
   const published = visible.filter((p) => !p.draft)
-  const assetBase = form ? `${import.meta.env.BASE_URL}posts/images/${encodeURIComponent(form.slug)}/` : ''
+  // 본문 이미지는 저장된 주소의 디렉터리에서 읽는다(주소 입력 중에도 이미지가 깨지지 않도록)
+  const assetSlug = savedSlug ?? form?.slug
+  const assetBase = assetSlug ? `${import.meta.env.BASE_URL}posts/images/${encodeURIComponent(assetSlug)}/` : ''
+  const slugInput = form?.slug.trim() ?? ''
+  const slugInvalid = form !== null && !SLUG_RE.test(slugInput)
+  const slugChanged = savedSlug !== null && slugInput !== savedSlug
 
   return (
     <div className="editor-page">
@@ -401,8 +442,8 @@ function EditorPage() {
             placeholder="제목으로 찾기"
             aria-label="게시물 찾기"
           />
-          <PostGroup title="초안" posts={drafts} activeSlug={form?.slug} onSelect={selectPost} />
-          <PostGroup title="발행됨" posts={published} activeSlug={form?.slug} onSelect={selectPost} />
+          <PostGroup title="초안" posts={drafts} activeSlug={savedSlug ?? undefined} onSelect={selectPost} />
+          <PostGroup title="발행됨" posts={published} activeSlug={savedSlug ?? undefined} onSelect={selectPost} />
         </aside>
 
         {form ? (
@@ -436,7 +477,7 @@ function EditorPage() {
               </div>
               {mode === 'visual' ? (
                 <RichEditor
-                  key={`${form.slug}#${editorGen}`}
+                  key={editorGen}
                   initialContent={form.content}
                   onChange={(content) => updateForm({ content })}
                   assetBase={assetBase}
@@ -474,8 +515,8 @@ function EditorPage() {
                   </button>
                 </div>
                 <div className="settings-card__actions settings-card__actions--minor">
-                  {!form.draft && !isNew && (
-                    <a className="btn" href={`${import.meta.env.BASE_URL}${paths.post(form.slug).slice(1)}`} target="_blank" rel="noreferrer">
+                  {!form.draft && savedSlug && (
+                    <a className="btn" href={`${import.meta.env.BASE_URL}${paths.post(savedSlug).slice(1)}`} target="_blank" rel="noreferrer">
                       글 보기 ↗
                     </a>
                   )}
@@ -526,13 +567,23 @@ function EditorPage() {
                   </label>
                 </div>
                 <label className="field">
-                  <span>주소(slug){isNew ? '' : ' · 고정'}</span>
+                  <span>주소(slug)</span>
                   <input
                     type="text"
                     value={form.slug}
-                    readOnly={!isNew}
                     onChange={(e) => updateForm({ slug: e.target.value })}
+                    aria-invalid={slugInvalid}
                   />
+                  {slugInvalid ? (
+                    <small className="field__hint field__hint--error">
+                      한글·영문·숫자로 시작하고 한글·영문·숫자·.·_·-만 쓸 수 있습니다
+                    </small>
+                  ) : slugChanged ? (
+                    <small className="field__hint field__hint--warn">
+                      저장하면 {savedSlug} → {slugInput}로 바뀌고, 이미지 파일명과 다른 글의 내부 링크도 함께 바뀝니다
+                      {!form.draft && ' · 배포 후 기존 URL은 열리지 않습니다'}
+                    </small>
+                  ) : null}
                 </label>
               </div>
 

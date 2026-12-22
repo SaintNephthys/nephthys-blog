@@ -20,31 +20,31 @@ category: TIL
 <p></p>
 <p></p>
 <h1>커밋 사용 흐름 익히기 </h1>
-<p><img src="image.webp" alt=""></p>
+<p><img src="2026-12-18-til-image.webp" alt=""></p>
 <ul><li><p>추적중인 파일에 대해 git add [파일명] 으로 스테이징</p><ul><li><p>스테이징된 파일은 git status로 확인 가능</p></li></ul></li><li><p>git commit -m "커밋메시지"로 커밋</p></li><li><p>git log로 커밋 내역 확인 가능</p></li></ul>
 <p></p>
 <p></p>
 <p></p>
 <h1>restore 사용 흐름 익히기</h1>
-<p><img src="image-2.webp" alt=""></p>
+<p><img src="2026-12-18-til-image-2.webp" alt=""></p>
 <ul><li><p>restore는 큰 틀에서 본다면 '커밋하지 않은 파일의 변경 사항을 되돌리는' 기능</p></li><li><p> 추적중인 파일 중 스테이징 하지 않은 파일을 되돌릴 수 있음</p><ul><li><p>git restore [파일명] 으로 사용시, 마지막 커밋 상태로 돌아감</p></li></ul></li><li><p>스테이징을 취소할 수도 있음</p><ul><li><p>git restore --staged [파일명]으로 사용시, 스테이징을 취소할 수도 있음</p></li><li><p>이 경우 스테이징만 취소되고, 파일이 마지막 상태로 돌아가진 않음</p></li></ul></li></ul>
 <p></p>
 <p></p>
 <h1>reset 사용 흐름 익히기</h1>
-<p><img src="image-3.webp" alt=""></p>
+<p><img src="2026-12-18-til-image-3.webp" alt=""></p>
 <ul><li><p>현재 HEAD (master) 브랜치가 가리키는 커밋은  67d1035</p></li></ul>
 <p></p>
-<p><img src="image-4.webp" alt=""></p>
+<p><img src="2026-12-18-til-image-4.webp" alt=""></p>
 <ul><li><p>이 상황에서 하드리셋시 n개 이전의 커밋으로 파일 상태를 되돌릴 수 있음</p><ul><li><p>git reset --hard HEAD~[n] 사용, HEAD를 n개 이전의 커밋으로 되돌릴 수 있음</p></li><li><p>reset은 당연히 한 커밋 안에 포함된 여러개의 파일 모두에 대해 적용됨</p></li></ul></li><li><p>--soft의 경우 커밋 위치만 되돌리므로 커밋 재작성시 사용 가능</p></li><li><p>--mixed의 경우 커밋 위치도 되돌리고 스테이징도 초기화함. 물론 수정 내용이 변하지 않음</p></li><li><p>실질적으로 수정 내용을 날릴 가능성이 있는 것은 hard reset뿐임</p><ul><li><p>hard reset으로 지운건 reflog로 살릴 수 있음. 추후 복습 필요</p></li></ul></li></ul>
 <p></p>
 <p></p>
 <h1>merge 사용 및 충돌 경험하기</h1>
-<p><img src="image-5.webp" alt=""></p>
+<p><img src="2026-12-18-til-image-5.webp" alt=""></p>
 <ul><li><p>merge의 경우 병합하려는 브랜치를 현재 브랜치로 가져와 병합함</p><ul><li><p>병합하려는 브랜치로 보내는 rebase와의 가장 큰 차이점임</p></li></ul></li></ul>
-<p><img src="image-6.webp" alt=""></p>
-<p><img src="image-7.webp" alt=""></p>
+<p><img src="2026-12-18-til-image-6.webp" alt=""></p>
+<p><img src="2026-12-18-til-image-7.webp" alt=""></p>
 <ul><li><p>동일 파일의 동일 라인에 서로 다른 내용을 포함시켜 병합하려는 경우, 위와 같이 충돌이 발생함</p></li><li><p>충돌 발생시 작은 규모의 소스인 경우에는 해당 코드를 에디터로 열어 수정, 커밋함</p></li></ul>
-<p><img src="image-8.webp" alt=""></p>
-<p><img src="image-9.webp" alt=""></p>
-<p><img src="image-10.webp" alt=""></p>
+<p><img src="2026-12-18-til-image-8.webp" alt=""></p>
+<p><img src="2026-12-18-til-image-9.webp" alt=""></p>
+<p><img src="2026-12-18-til-image-10.webp" alt=""></p>
 <ul><li><p>nano, vi(m) 등을 사용해 수정해도 되지만, 규모가 커지면 VSCode나 IDE를 사용해 수정할 필요가 있음</p></li><li><p>현재 단계에서는 이렇게 할 경우 충돌이 발생할 수 있으며, 충돌 발생시 이런 흐름으로 해결한다는 것만 인지함.</p></li></ul>

@@ -643,6 +643,25 @@
   box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.15);
 }
 
+.field__hint {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+
+.field__hint--warn {
+  color: var(--warn);
+}
+
+.field__hint--error {
+  color: var(--danger);
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
 .field input[readonly] {
   background: var(--bg-subtle);
   color: var(--text-muted);

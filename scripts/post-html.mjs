@@ -237,6 +237,23 @@ export async function renderPostHtml(source, opts) {
   }
 }
 
+/** 본문 <img src>의 로컬 이미지 파일명을 renames(옛 이름 → 새 이름 Map)대로 바꾼다 — 게시물 주소 변경용 */
+export function renameImageRefs(source, renames) {
+  return source.replace(/(<img\b[^>]*\bsrc\s*=\s*["'])([^"']+)(?=["'])/gi, (whole, lead, raw) => {
+    const src = raw.replace(/&amp;/g, '&')
+    if (!RELATIVE_SRC_RE.test(src)) return whole
+    let name = src
+    try {
+      name = decodeURIComponent(src)
+    } catch {
+      /* 원문 유지 */
+    }
+    const next = renames.get(name)
+    // 새 이름은 원문으로 쓴다 — 빌드가 디코드하므로 %만 이스케이프하면 왕복이 보존된다
+    return next ? lead + next.replace(/%/g, '%25').replace(/&/g, '&amp;') : whole
+  })
+}
+
 /** 본문이 참조하는 로컬 이미지 파일명 집합 (<img src>) — 미참조 이미지 정리용 */
 export function referencedImages(source) {
   const names = new Set()

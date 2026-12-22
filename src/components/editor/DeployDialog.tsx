@@ -15,6 +15,7 @@ function DeployDialog({ info, busy, onMessageChange, onConfirm, onCancel }: Depl
     preview.publish.length === 0 &&
     preview.unpublish.length === 0 &&
     preview.update.length === 0 &&
+    preview.rename.length === 0 &&
     preview.site.length === 0
 
   const section = (title: string, items: string[], tone?: string) =>
@@ -37,6 +38,7 @@ function DeployDialog({ info, busy, onMessageChange, onConfirm, onCancel }: Depl
           {section('새로 공개', preview.publish, 'publish')}
           {section('비공개 전환', preview.unpublish, 'unpublish')}
           {section('내용 갱신', preview.update)}
+          {section('주소 변경 (기존 URL은 더 이상 열리지 않습니다)', preview.rename)}
           {section('사이트 설정 변경', preview.site)}
           {section('초안 (공개되지 않음)', preview.drafts)}
           {nothingPublic && (

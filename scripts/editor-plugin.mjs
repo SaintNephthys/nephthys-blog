@@ -7,6 +7,11 @@
  *   GET    /api/posts                게시물 목록 (draft 포함)
  *   GET    /api/posts/:slug          게시물 단건 (frontmatter + 본문)
  *   PUT    /api/posts/:slug          저장 (content/posts/<slug>.html 기록 — frontmatter + HTML 본문)
+ *                                    body.renameFrom이 있으면 주소 변경: 파일·이미지 디렉터리를
+ *                                    새 slug로 옮기고, 이미지 파일명을 <새 slug>-<원래 이름>으로
+ *                                    바꾸고, 모든 게시물의 내부 링크를 갱신
+ *                                    → { ok, content(저장된 본문), relinked(링크 갱신된 글 제목),
+ *                                        renamedImages(이름이 바뀐 이미지 수) }
  *   DELETE /api/posts/:slug          삭제
  *   GET    /api/categories           카테고리 목록 (categories.json + 게시물 파생, 게시물 수 포함)
  *   POST   /api/categories           카테고리 추가 (content/categories.json 기록)
@@ -46,7 +51,7 @@ import {
   parsePostFile,
   readCategoryNames,
 } from './build-posts.mjs'
-import { referencedImages } from './post-html.mjs'
+import { referencedImages, renameImageRefs } from './post-html.mjs'
 
 const execFileAsync = promisify(execFile)
 const ROOT = path.resolve(CONTENT_DIR, '..', '..')
@@ -271,7 +276,143 @@ function listAllPosts() {
   )
 }
 
+// ---- 주소(slug) 변경 -----------------------------------------------------------
+// 저장된 게시물의 파일명(= slug = 공개 URL)을 바꾼다. 게시물 파일·이미지 디렉터리를 새 이름으로 옮기고,
+// 모든 게시물(초안 포함) 본문의 내부 링크(/post/<옛 slug>/)를 새 slug로 고쳐 쓴다.
+// 이미지 파일명도 새 주소를 따라 바꾸고(renamePostImages) 본문 <img src>를 함께 고친다.
+
+const SITE_ORIGIN = 'https://saintnephthys.github.io'
+const BASE_PATH = '/nephthys-blog/'
+
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** 대소문자만 다른 이름 변경도 안전하게(대소문자 비구분 파일시스템 — macOS 기본 APFS) */
+function renamePath(from, to) {
+  if (!fs.existsSync(from)) return
+  fs.mkdirSync(path.dirname(to), { recursive: true })
+  if (from.toLowerCase() === to.toLowerCase()) {
+    const tmp = `${to}.renaming-${process.pid}`
+    fs.renameSync(from, tmp)
+    fs.renameSync(tmp, to)
+    return
+  }
+  if (fs.existsSync(to)) {
+    // 이미지 디렉터리: 대상에 남은 잔재가 있으면 파일 단위 병합(moveImageDir과 같은 시맨틱)
+    moveImageDir(from, to)
+    return
+  }
+  fs.renameSync(from, to)
+}
+
+/** href 값이 이 블로그 내부를 가리키는지 — 상대 경로, 루트 경로, 사이트 절대 URL */
+function isInternalHref(href) {
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('//')) return true
+  return href.startsWith(`${SITE_ORIGIN}${BASE_PATH}`) || href.startsWith(`//saintnephthys.github.io${BASE_PATH}`)
+}
+
+/**
+ * 본문 HTML의 내부 게시물 링크를 옛 slug → 새 slug로 바꾼다.
+ * href 속성 값 안의 `post/<slug>`(퍼센트 인코딩·원문 모두, 구 HashRouter `#/post/<slug>` 포함)만 대상 —
+ * 본문 텍스트는 건드리지 않는다. 바뀐 게 없으면 입력 문자열을 그대로 돌려준다.
+ */
+export function rewritePostLinks(html, from, to) {
+  const encoded = encodeURIComponent(from)
+  const forms = [...new Set([encoded, encoded.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()), from])]
+  const pattern = new RegExp(`(^|[/#])post/(${forms.map(escapeRegExp).join('|')})(?=[/?#]|$)`)
+  return html.replace(/(\bhref\s*=\s*)(["'])(.*?)\2/gis, (whole, attr, quote, href) => {
+    if (!isInternalHref(href)) return whole
+    const next = href.replace(pattern, (_m, lead, matched) =>
+      // 원문(비인코딩) 표기로 쓰인 링크는 원문으로, 그 외는 인코딩 표기로 쓴다
+      `${lead}post/${matched === from && from !== encoded ? to : encodeURIComponent(to)}`,
+    )
+    return next === href ? whole : `${attr}${quote}${next}${quote}`
+  })
+}
+
+/**
+ * 저장된 게시물 from을 to로 이름 변경 — 게시물 파일(공개·초안 양쪽)과 이미지 디렉터리를 옮기고
+ * 다른 게시물의 내부 링크를 갱신한다. 링크가 갱신된 게시물 제목 목록을 돌려준다.
+ */
+function renamePost(from, to) {
+  assertSlug(from)
+  assertSlug(to)
+  if (!findPost(from)) {
+    throw Object.assign(new Error(`게시물이 없습니다: ${from}`), { status: 404 })
+  }
+  const caseOnly = from.toLowerCase() === to.toLowerCase()
+  if (!caseOnly && findPost(to)) {
+    throw Object.assign(new Error(`이미 존재하는 주소입니다: ${to}`), { status: 409 })
+  }
+  const oldPaths = postPaths(from)
+  const newPaths = postPaths(to)
+  renamePath(oldPaths.published, newPaths.published)
+  renamePath(oldPaths.draft, newPaths.draft)
+  const oldImages = imageDirs(from)
+  const newImages = imageDirs(to)
+  renamePath(oldImages.published, newImages.published)
+  renamePath(oldImages.draft, newImages.draft)
+
+  const relinked = []
+  const ownFile = `${to}${POST_EXT}`
+  for (const { dir, file } of allPostEntries()) {
+    if (file === ownFile) continue // 자기 자신은 savePost가 새 본문으로 기록한다
+    const filePath = path.join(dir, file)
+    const raw = fs.readFileSync(filePath, 'utf8')
+    const next = rewritePostLinks(raw, from, to)
+    if (next === raw) continue
+    fs.writeFileSync(filePath, next)
+    relinked.push(matter(raw).data.title ?? file.slice(0, -POST_EXT.length))
+    console.log(`[editor] 링크 갱신: ${path.relative(ROOT, filePath)} (${from} → ${to})`)
+  }
+  console.log(`[editor] 주소 변경: ${from} → ${to}`)
+  return relinked
+}
+
+/**
+ * 주소 변경에 맞춰 본문이 참조하는 이미지 파일명을 <새 slug>-<원래 이름>으로 바꾼다
+ * (옛 slug 접두어가 있으면 교체 — 주소를 여러 번 바꿔도 접두어가 쌓이지 않는다).
+ * 접두어는 업로드 파일명과 같은 규칙(sanitizeImageName — 소문자)으로 정리한다.
+ * 디렉터리 이동(renamePost) 이후에 호출한다. 옛 이름 → 새 이름 Map을 돌려준다.
+ */
+function renamePostImages(from, to, content) {
+  const oldPrefix = `${sanitizeImageName(`${from}.x`)}-`
+  const newPrefix = `${sanitizeImageName(`${to}.x`)}-`
+  const renames = new Map()
+  if (oldPrefix === newPrefix) return renames
+  const refs = referencedImages(content)
+  for (const dir of Object.values(imageDirs(to))) {
+    if (!fs.existsSync(dir)) continue
+    const files = fs.readdirSync(dir).filter((f) => refs.has(f)).sort()
+    const used = new Set()
+    const moves = files.map((file) => {
+      const ext = path.extname(file)
+      const stem = path.basename(file, ext)
+      const base = newPrefix + (stem.startsWith(oldPrefix) ? stem.slice(oldPrefix.length) : stem)
+      let next = `${base}${ext}`
+      for (let i = 2; used.has(next.toLowerCase()); i += 1) next = `${base}-${i}${ext}`
+      used.add(next.toLowerCase())
+      return { file, next, tmp: `.renaming-${process.pid}-${used.size}${ext}` }
+    })
+    // 새 이름이 아직 옮기지 않은 다른 파일의 이름과 겹쳐도 덮어쓰지 않도록 임시 이름을 거친다
+    for (const m of moves) fs.renameSync(path.join(dir, m.file), path.join(dir, m.tmp))
+    for (const m of moves) {
+      fs.renameSync(path.join(dir, m.tmp), path.join(dir, m.next))
+      renames.set(m.file, m.next)
+    }
+  }
+  if (renames.size > 0) console.log(`[editor] 이미지 이름 변경: ${renames.size}개 (${newPrefix}…)`)
+  return renames
+}
+
+/**
+ * 게시물 저장. body.renameFrom이 있고 slug와 다르면 먼저 주소 변경(renamePost)을 수행한다.
+ * 응답: 저장된 본문(자기 참조 링크·이미지 파일명이 고쳐졌을 수 있음), 링크가 갱신된 다른 게시물 목록,
+ * 이름이 바뀐 이미지 수.
+ */
 async function savePost(slug, body) {
+  assertSlug(slug)
+  const renameFrom = body.renameFrom ? String(body.renameFrom) : null
+  const relinked = renameFrom && renameFrom !== slug ? renamePost(renameFrom, slug) : []
   const data = {
     title: String(body.title ?? '').trim() || slug,
     date: String(body.date ?? '').slice(0, 10),
@@ -287,7 +428,14 @@ async function savePost(slug, body) {
   if (book && (category === 'BOOK' || book.title || book.category)) {
     data.book = { title: String(book.title ?? '').trim(), category: String(book.category ?? '').trim() }
   }
-  const content = String(body.content ?? '').trim()
+  let content = String(body.content ?? '').trim()
+  let renamedImages = 0
+  if (renameFrom && renameFrom !== slug) {
+    content = rewritePostLinks(content, renameFrom, slug)
+    const renames = renamePostImages(renameFrom, slug, content)
+    content = renameImageRefs(content, renames)
+    renamedImages = renames.size
+  }
   const md = matter.stringify(`${content}\n`, data)
   const paths = postPaths(slug)
   const target = isDraft ? paths.draft : paths.published
@@ -302,6 +450,7 @@ async function savePost(slug, body) {
   pruneImages(slug, content)
   await buildPosts()
   syncCategories()
+  return { content, relinked, renamedImages }
 }
 
 /** content/posts에 남아 있는 draft: true 파일을 drafts 디렉터리로 이동 (서버 시작 시 1회) */
@@ -456,7 +605,10 @@ async function deployPreview() {
   }
 
   const slugs = new Set([...current.keys(), ...baseFiles.keys()])
-  const result = { publish: [], unpublish: [], update: [], drafts: [], site: [] }
+  const result = { publish: [], unpublish: [], update: [], rename: [], drafts: [], site: [] }
+  // 주소 변경 감지용 — 기준 ref에서 공개였는데 파일이 사라진 글 / 기준 ref에 없던 새 공개 글
+  const removed = []
+  const added = []
 
   for (const slug of slugs) {
     const next = current.get(slug)?.post ?? null
@@ -465,13 +617,29 @@ async function deployPreview() {
     const wasPublic = prev !== null && !prev.draft
     const isPublic = next !== null && !next.draft
 
-    if (!wasPublic && isPublic) result.publish.push(title)
-    else if (wasPublic && !isPublic) result.unpublish.push(title)
-    else if (wasPublic && isPublic) {
+    if (!wasPublic && isPublic) {
+      if (prev === null) added.push({ slug, title })
+      else result.publish.push(title)
+    } else if (wasPublic && !isPublic) {
+      if (next === null) removed.push({ slug, title })
+      else result.unpublish.push(title)
+    } else if (wasPublic && isPublic) {
       const rawNow = fs.readFileSync(path.join(CONTENT_DIR, current.get(slug).file), 'utf8')
       if (prev.raw !== rawNow) result.update.push(title)
     } else if (next?.draft) result.drafts.push(title)
   }
+
+  // 같은 제목의 "사라진 공개 글 ↔ 새 공개 글" 쌍은 주소 변경으로 보고한다(에디터의 slug 변경)
+  for (const gone of removed) {
+    const i = added.findIndex((a) => a.title === gone.title)
+    if (i < 0) {
+      result.unpublish.push(gone.title)
+      continue
+    }
+    const [moved] = added.splice(i, 1)
+    result.rename.push(`${moved.title} (${gone.slug} → ${moved.slug})`)
+  }
+  for (const a of added) result.publish.push(a.title)
 
   // 초안은 gitignore된 content/drafts/에 있으므로 배포(커밋)에 포함되지 않는다 — 안내용 목록
   for (const file of listDraftFiles()) {
@@ -532,8 +700,8 @@ async function handleRequest(req, res) {
       })
     }
     if (req.method === 'PUT' && slug) {
-      await savePost(slug, await readBody(req))
-      return sendJson(res, 200, { ok: true })
+      const result = await savePost(slug, await readBody(req))
+      return sendJson(res, 200, { ok: true, ...result })
     }
     if (req.method === 'DELETE' && slug) {
       const found = findPost(slug)
