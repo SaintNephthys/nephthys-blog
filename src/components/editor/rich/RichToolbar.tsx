@@ -1,12 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import { useEditorState } from '@tiptap/react'
 import { useCallback, useRef } from 'react'
-
-/** 코드 블록 언어 선택지 (lowlight common 번들에 포함된 언어) */
-const CODE_LANGS = [
-  '', 'bash', 'c', 'cpp', 'csharp', 'css', 'diff', 'go', 'java', 'javascript', 'json',
-  'kotlin', 'markdown', 'python', 'rust', 'sql', 'swift', 'typescript', 'xml', 'yaml',
-]
+import { CODE_LANGS, normalizeCodeLang } from './codeBlock'
 
 interface RichToolbarProps {
   editor: Editor
@@ -78,7 +73,7 @@ function RichToolbar({ editor, onPickImages, onInsertGraph, onOpenDrawing }: Ric
       ordered: e.isActive('orderedList'),
       quote: e.isActive('blockquote'),
       codeBlock: e.isActive('codeBlock'),
-      codeLang: String(e.getAttributes('codeBlock').language ?? ''),
+      codeLang: normalizeCodeLang(e.getAttributes('codeBlock').language as string | null),
       table: e.isActive('table'),
       canUndo: e.can().undo(),
       canRedo: e.can().redo(),
@@ -187,7 +182,8 @@ function RichToolbar({ editor, onPickImages, onInsertGraph, onOpenDrawing }: Ric
                 value={s.codeLang}
                 onChange={(e) => chain().updateAttributes('codeBlock', { language: e.target.value || null }).run()}
               >
-                {CODE_LANGS.map((l) => (
+                {/* 선택지에 없는 언어로 저장된 블록도 실제 값을 보여준다 */}
+                {(CODE_LANGS.includes(s.codeLang) ? CODE_LANGS : [...CODE_LANGS, s.codeLang]).map((l) => (
                   <option key={l} value={l}>
                     {l || '(일반 텍스트)'}
                   </option>

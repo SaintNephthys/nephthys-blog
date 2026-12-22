@@ -1,17 +1,14 @@
 import { TableKit } from '@tiptap/extension-table'
-import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { Placeholder } from '@tiptap/extensions'
 import { TextSelection } from '@tiptap/pm/state'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
-import { common, createLowlight } from 'lowlight'
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import GraphComposer from '../GraphComposer'
+import { CodeBlock } from './codeBlock'
 import { RichEditorContext, type RichEditorEnv } from './context'
 import { GraphNode, MathBlock, MathInline, PostImage } from './nodes'
 import RichToolbar from './RichToolbar'
-
-const lowlight = createLowlight(common)
 
 export interface RichEditorHandle {
   /** 커서 위치에 이미지(게시물 이미지 디렉터리 기준 파일명) 삽입 */
@@ -64,7 +61,7 @@ function RichEditor({
         heading: { levels: [1, 2, 3, 4] },
         link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
       }),
-      CodeBlockLowlight.configure({ lowlight, defaultLanguage: null }),
+      CodeBlock,
       TableKit.configure({ table: { resizable: false } }),
       PostImage,
       MathInline,

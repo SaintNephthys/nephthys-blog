@@ -1463,6 +1463,7 @@ a.meta-item--link:hover {
   font-family: var(--font-mono);
   font-size: 0.82rem;
   line-height: 1.65;
+  tab-size: 4;
 }
 
 .codeblock__lines {
@@ -1484,6 +1485,7 @@ a.meta-item--link:hover {
   padding: 0 1rem;
   background: none;
   color: var(--heading);
+  font-family: inherit; /* 브라우저 기본값(code = monospace)이 --font-mono를 덮지 않도록 */
   white-space: pre;
 }
 
