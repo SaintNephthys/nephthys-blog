@@ -1,0 +1,123 @@
+---
+title: 261222_TIL
+date: '2026-12-22'
+tags:
+  - TIL
+  - AI
+  - ML
+  - DL
+  - Transformer
+  - Backpropagation
+  - RBM
+  - ReLU
+  - Dropout
+summary: 기술적 관점에서 AI 모델의 주요 발전 흐름을 살펴본다
+category: TIL
+---
+<h1>뭘 배웠나..</h1>
+<ul><li><p>핵심 Review: Perceptron과 Sigmoid</p></li><li><p>XOR 문제의 해결과 DNN의 한계</p></li><li><p>딥러닝의 파라미터 수</p></li><li><p>Backpropagation</p></li><li><p>Gradient Vanishing</p></li><li><p>Restricted Boltzmann Machine</p></li><li><p>ReLU</p></li><li><p>Dropout</p></li><li><p>ILSVRC - Alexnet</p></li><li><p>GAN</p></li><li><p>Seq2Seq에서 Transformer로</p></li><li><p>Self attention</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<h1>핵심 Review: Perceptron, Sigmoid</h1>
+<p><img src="12-perceptron-2.webp" alt=""></p>
+<ul><li><p>Perceptron은 뉴런을 본따 만든, 초창기에 개발된 인공 신경망의 한 종류이다</p></li><li><p>입력 x들에 대해 가중합을 구한뒤 활성 함수를 거쳐 결과를 출력한다</p></li><li><p>결과값이 linear로 나오는 선형 분류기이므로 XOR 문제와 같은 non-linear 문제는 풀지 못하는 문제가 있었다</p><ul><li><p>이 경우 perceptron을 2개 이상 layer로 쌓아 비선형 분류기로 구성하여 해결한다.</p></li></ul></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<pre data-graph="">f(x) = 1/(1+e^-x)</pre>
+<ul><li><p>sigmoid 함수는 perceptron의 활성화 함수에 적용되는 함수 중 한 가지이다</p></li><li><p>가중합을 0과 1사이로 정규화하는 역할을 한다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<h1>XOR 문제의 해결과 DNN의 한계</h1>
+<p><img src="13-xor-classifier.webp" alt=""></p>
+<ul><li><p>perceptron을 2개 이상의 layer로 구성함으로써 XOR문제를 해결할 수 있었다</p></li><li><p>이후로 node와 layer를 깊게 쌓으면 될 것이라는 믿음이 생겼지만, Deep Neural Network의 구조적 한계를 마주하게 된다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p><img src="01-multilayer-network.webp" alt=""></p>
+<ul><li><p>가장 큰 틀에서는 위와 같은 Deep Neural Network에서 Input Layer와 Output Layer의 Node수, Hidden Layer의 layer 수를 정해야 하는 문제가 있었다</p></li><li><p>뿐만 아니라 이러한 구조는 차원이 낮은 (1차원, 2차원, 3차원) 데이터일 경우 개수 결정과 추론이 상대적으로 쉽지만, 차원이 높을수록 추론이 어려워지는 문제를 지니고 있었다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<h1>딥러닝의 파라미터 수</h1>
+<p><img src="02-network-3-5-2.webp" alt=""></p>
+<ul><li><p>또 하나의 문제로 미지수 결정 문제가 있었는데, 위와 같은 단순한 구조의 NN에서도 결정해야하는 미지수가 32개 (weight 25개, bias 7개)나 되는 문제가 있었다</p></li><li><p>당시 컴퓨팅 파워와 알고리즘에도 한계가 있었기 때문에 이후 한동안은 진전이 없었다가, 역전파 알고리즘이 모델 학습 과정에도 도입되며 본격적인 발전이 시작되었다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<h1>Backpropagation</h1>
+<p><img src="03-backpropagation.webp" alt=""></p>
+<ul><li><p>순전파는 입력층에서 출력층 방향으로 가중합과 활성함수 연산이 이루어진다</p></li><li><p>역전파는 출력층에서 입력층 방향으로 Chain rule을 이용해 계산하여 weight와 bias를 업데이트하는 기법이다</p></li><li><p>출력 부분의 계산 결과를 입력 쪽으로 이어 사용하기 때문에 현실적인 시간 내에 큰 규모의 신경망을 학습할 수 있었다</p></li><li><p>하지만 층이 깊을수록 앞쪽 층에 기울기 소실이 발생하는 추가적인 문제가 있었다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<h1>Gradient vanishing</h1>
+<p><img src="04-vanishing-gradients.webp" alt=""></p>
+<ul><li><p>기울기 소실은 역전파 방향으로 weight와 bias를 업데이트 할 때 발생하는 현상이다</p></li><li><p>입력층에 가까워 질수록 weight 값이 작아져 입력층의 노드는 학습이 제대로 진행되지 않는 문제를 유발하였다</p></li><li><p>해당 현상의 원인은 Sigmoid 함수의 특성에서 기인한다</p></li></ul>
+<pre data-graph="">f(x) = 1/(1 + e^-x)</pre>
+<ul><li><p>Sigmoid 함수는 위와 같이 일정 범위 (대략 +-4) 내에서만 유효한 기울기를 가진다</p></li><li><p>그 밖의 범위에서는 기울기가 급격히 작아지기 때문에 weight를 점점 줄이는 효과를 만들어낸다 </p></li><li><p>이러한 문제는 RBM 적용과 ReLU라는 두 가지 기술을 통해 해결하였다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<h1>Restricted Boltzmann Machine</h1>
+<p><img src="05-restricted-boltzmann-machine.webp" alt=""></p>
+<ul><li><p>RBM은 순전파를 통해 은닉층의 상태를 결정하고, 은닉틍의 상태를 역전파하여 가시층의 상태를 결정하는 방식으로 동작한다</p></li><li><p>이러한 특징으로 인해 전체 신경망에 역전파를 적용시, 기울기 소실이 발생하기 전에 빠르게 weight를 수렴시킬 수 있어 학습의 효율을 높일 수 있었다.</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<h1>ReLU</h1>
+<pre data-graph="">f(x) = max(0,x)</pre>
+<ul><li><p>ReLU는 위와 같은 형상을 가지는 활성화 함수로, 현재까지도 사용중인 함수다</p></li><li><p>최댓값 연산을 통해 0 이하의 값에서는 0이, 0 초과의 값에서는 입력값이 그대로 출력된다 (x&gt;0 에서 기울기 1)</p></li><li><p>특정 범위를 벗어나면 기울기가 빠르게 줄어들던 sigmoid와는 다르게 양수에서 일정한 기울기를 유지하므로, 역전파시 Gradient Vanishing을 줄일 수 있었으며 학습 속도를 높일 수 있었다.</p></li><li><p>RBM과 ReLU의 채택 덕분에 Gradient Vanishing을 줄일 수 있었지만, 또 다른 문제인 Overfitting 문제가 생기게 된다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<h1>Dropout</h1>
+<p><img src="06-dropout.webp" alt=""></p>
+<ul><li><p>과적합 (Overfitting)은 학습된 모델이 학습 데이터에만 유의미한 성능을 보이고, 학습 외 사용 데이터에서는 성능이 떨어지는 현상이다</p></li><li><p>데이터 적거나 편향 된 경우 주로 발생하지만 학습 가중치를 높게 설정하거나, 학습 횟수가 높은 경우에도 발생한다</p></li><li><p>이 문제는 Dropout 기법을 적용하여 해결한다</p></li><li><p>Dropout은 모델 학습시 일부 뉴런의 연결을 일시적으로 끊어 일반화 성능을 높이는 기법이다</p></li><li><p>일부 뉴런의 학습을 랜덤하게 중단함으로써 하나의 뉴런이 이전 뉴런의 활성화에 과하게 의존하지 않게 하며, 스텝마다 서로 다른 부분적인 네트워크가 학습되게 하는 효과를 만들어낸다</p></li><li><p>결과적으로 일부 뉴런의 연결이 끊어진 상태에서도 올바른 출력을 낼 수 있어, 입력의 노이즈에 덜 민감해질 수 있게 된다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<h1>ILSVRC - Alexnet</h1>
+<p><img src="07-ilsvrc-top5-2.webp" alt=""></p>
+<ul><li><p>ILSVRC는 대규모 이미지 인식 경진 대회로, 이미지 분류, 위치 추정, 객체 검출 등의 정답률을 평가하는 대회이다</p></li><li><p>2012년 우승한한 AlexNet은 위의 Dropout, ReLU 활성함수등의 기법과 CNN 아키텍처를 적용, 비약적인 성능 향상을 이끌어 딥러닝 시대의 포문을 열게 된다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<h1>GAN</h1>
+<p><img src="08-gan.webp" alt=""></p>
+<ul><li><p>GAN (Generative Adversarial Network)는 두 신경망에 반대 목표를 부여하고 적대적인 학습을 통해 모델 가중치를 업데이트 하는 AI 모델이다</p></li><li><p>크게는 실제 데이터, 가짜 데이터를 만들어내는 생성자, 두 데이터를 받아 진짜/가짜를 구별하는 판별자로 구성된다</p></li><li><p>최초의 생성형 AI 모델로 불리우며 Ian Goodfellow와 동료들이 제안한 것으로 알려져있다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<h1>Seq2Seq와 Transformer</h1>
+<p><img src="09-seq2seq.webp" alt=""></p>
+<ul><li><p>Seq2Seq는 기존 기계 번역등에 사용되던 인코더+디코더 구조의 모델이다</p></li><li><p>RNN 계열의 신경망을 적용하며, 입력을 받는 과정, 출력을 만드는 과정이 모두 순차적으로 이루어진다</p></li><li><p>순차적 모델이기 때문에 동일한 단어를 써도 어순에 크게 의존하는 특징이 있다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p><img src="10-transformer.webp" alt=""></p>
+<ul><li><p>Transformer는 2017년 논문인 Attention Is All You Need에서 발표된 신경망 구조이다</p></li><li><p>Attention 구조를 채택, 문장이나 입력 시퀀스 내 토큰이 서로 얼마나 관련있는 지를 동시에 계산후 확률이 높은 토큰을 선택하는 방식으로 동작한다</p></li><li><p>Positional Encoding은 토큰의 순서, 위치 정보를 기억함으로써, 순차 처리가 없는 Attention 구조에서 배치 순서를 인식할 수 있게 한다</p></li><li><p>Multi Head Attention은 Attention을 여러개로 나누어 각기 다른 관점에서 특징을 추출하고 합하여 문맥을 보다 구체적으로 학습할 수 있게 한다</p></li><li><p>현재 주로 쓰이는 고성능 언어 모델의 기반 구조로 채택되는 만큼, 가장 중요도가 높은 기술중 하나이다</p></li></ul>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<p></p>
+<h1>Self Attention</h1>
+<p><img src="11-self-attention.webp" alt=""></p>
+<ul><li><p>Self Attention은 입력 시퀀스 내의 각 토큰과 같은 요소가 다른 요소와 얼마나 관련 있는지를 계산, 문맥을 계산하는 메커니즘이다</p></li><li><p>입력에 학습된 가중치 행렬을 곱하여 Query, Key, Value 벡터를 생성후, 토큰의 Query와 문장 내 토큰의 Key를 이용해 어텐션 점수를 계산한다</p></li><li><p>계산한 어텐션 점수를 각 토큰의 Value 값과 계산하여 문맥 정보에 맞는 출력을 만들어 내는 방식으로 동작한다</p></li></ul>
