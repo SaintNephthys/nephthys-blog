@@ -36,6 +36,21 @@
   --warn: #9a6700;
 
   --code-bg: #f6f8fa;
+  /* 코드 구문 색 — --code-bg 위에서 대비 4.5:1 이상 유지 */
+  --syn-comment: #5f6b76;
+  --syn-keyword: #a626a4;
+  --syn-type: #0b7285;
+  --syn-function: #1f5fd0;
+  --syn-builtin: #8a5a00;
+  --syn-string: #1a7f37;
+  --syn-number: #b35900;
+  --syn-variable: #b42318;
+  --syn-property: #0550ae;
+  --syn-meta: #7a3e9d;
+  --syn-add: #116329;
+  --syn-add-bg: #dafbe1;
+  --syn-del: #82071e;
+  --syn-del-bg: #ffebe9;
   --inline-code-bg: rgba(27, 31, 36, 0.06);
   --inline-code-text: #3f596f;
 
@@ -1489,68 +1504,89 @@ a.meta-item--link:hover {
   white-space: pre;
 }
 
-/* highlight.js — GitHub Light 팔레트 */
+/* highlight.js 구문 색상 — 공개 페이지·에디터 공용. 색은 :root의 --syn-* 토큰에서만 바꾼다.
+   순서 주의: 에디터는 겹친 토큰의 클래스를 한 요소에 합치므로(예: "hljs-params hljs-type")
+   바깥을 감싸는 토큰(params·meta·string·subst)을 안쪽 토큰보다 먼저 둔다 */
+/* 매개변수 목록과 문자열 속 삽입식(${…})은 본문색 — 안쪽 토큰만 제 색을 갖는다 */
+.hljs-params {
+  color: var(--heading);
+}
+
+.hljs-meta {
+  color: var(--syn-meta);
+}
+
+.hljs-string,
+.hljs-code {
+  color: var(--syn-string);
+}
+
+.hljs-subst {
+  color: var(--heading);
+}
+
 .hljs-comment,
 .hljs-quote {
-  color: #6e7781;
+  color: var(--syn-comment);
   font-style: italic;
 }
 
 .hljs-keyword,
-.hljs-selector-tag,
 .hljs-doctag,
-.hljs-template-tag,
-.hljs-type {
-  color: #cf222e;
+.hljs-selector-tag,
+.hljs-template-tag {
+  color: var(--syn-keyword);
 }
 
-.hljs-string,
-.hljs-regexp,
-.hljs-meta .hljs-string {
-  color: #0a3069;
-}
-
-.hljs-number,
-.hljs-literal,
-.hljs-variable,
-.hljs-template-variable,
-.hljs-attr,
-.hljs-attribute,
-.hljs-symbol,
-.hljs-meta,
-.hljs-selector-attr,
-.hljs-selector-pseudo,
-.hljs-property {
-  color: #0550ae;
+.hljs-type,
+.hljs-title.class_,
+.hljs-selector-class {
+  color: var(--syn-type);
 }
 
 .hljs-title,
 .hljs-title.function_,
-.hljs-section {
-  color: #8250df;
+.hljs-section,
+.hljs-selector-id {
+  color: var(--syn-function);
 }
 
-.hljs-built_in,
-.hljs-title.class_,
-.hljs-params {
-  color: #953800;
+.hljs-built_in {
+  color: var(--syn-builtin);
 }
 
-.hljs-name,
-.hljs-selector-id,
-.hljs-selector-class,
-.hljs-tag {
-  color: #116329;
+.hljs-number,
+.hljs-literal,
+.hljs-literal .hljs-keyword, /* JSON의 true·false·null */
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--syn-number);
+}
+
+.hljs-variable,
+.hljs-template-variable,
+.hljs-regexp,
+.hljs-name {
+  color: var(--syn-variable);
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-selector-attr,
+.hljs-selector-pseudo,
+.hljs-link {
+  color: var(--syn-property);
 }
 
 .hljs-addition {
-  color: #116329;
-  background: #dafbe1;
+  color: var(--syn-add);
+  background: var(--syn-add-bg);
 }
 
 .hljs-deletion {
-  color: #82071e;
-  background: #ffebe9;
+  color: var(--syn-del);
+  background: var(--syn-del-bg);
 }
 
 .hljs-emphasis {
