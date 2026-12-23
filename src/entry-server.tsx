@@ -23,6 +23,8 @@ export async function render(
         <AppRoutes />
       </StaticRouter>
     </StrictMode>,
+    // 기본값(약 12KB)보다 큰 본문은 숨긴 채 내보내고 스크립트로 꺼낸다 — JS 없이도 보이도록 항상 제자리에 쓴다
+    { progressiveChunkSize: Number.MAX_SAFE_INTEGER },
   )
   return new Response(prelude).text()
 }
