@@ -1,0 +1,715 @@
+---
+title: 인터랙티브 그래프 예제 모음
+date: '2026-12-23'
+tags:
+  - graph
+  - math
+  - 3D
+  - test
+summary: >-
+  그래프 DSL로 만든 21가지 예제 — 2·3차원 벡터, 평면과 직선, 행렬, 미분, 경사하강법, 적분. 섹션마다 사용한 DSL을 함께
+  싣는다.
+category: Dev
+---
+<p>그래프 기능으로 표현할 수 있는 벡터·행렬·미분·적분 예제를 모았다. 섹션마다 그래프 위에 구현에 사용한 DSL을 함께 실었다.<br>코드를 복사해 에디터의 그래프 작성 창에 붙여 넣으면 같은 그래프가 그려진다.</p>
+<h1>벡터의 연산</h1>
+<p>두 벡터의 합은 평행사변형의 대각선이고, 차 <span data-math="inline">a-b</span>는 <span data-math="inline">b</span>의 끝에서 <span data-math="inline">a</span>의 끝으로 향하는 벡터다.<br>슬라이더로 <span data-math="inline">b</span>의 성분 <code>p</code>·<code>q</code>를 바꾸면 합과 차, 그 크기가 함께 변한다. 벡터의 색은 <code>style</code>로 구분했다.</p>
+<div data-math="block">\vec a+\vec b=(a_1+b_1,\;a_2+b_2),\qquad k\,\vec a=(ka_1,\;ka_2)</div>
+<pre><code>view x[-4, 8] y[-2, 6] equal
+a: vector((0, 0), (4, 1))
+b: vector((0, 0), (p, q))
+c: vector((0, 0), (4 + p, 1 + q))
+d: vector((p, q), (4, 1))
+segment((4, 1), (4 + p, 1 + q))
+segment((p, q), (4 + p, 1 + q))
+label((4.1, 0.6), "a")
+label((p - 0.5, q + 0.2), "b")
+label((4.2 + p, 1.1 + q), "a+b")
+style a: blue
+style b: red
+style c: purple
+style d: green
+value("|a+b|", sqrt((4 + p)^2 + (1 + q)^2))
+value("|a-b|", sqrt((4 - p)^2 + (1 - q)^2))
+p = 1 : [-3, 3, 0.1]
+q = 3 : [-1, 4, 0.1]</code></pre>
+<pre data-graph="">view x[-4, 8] y[-2, 6] equal
+a: vector((0, 0), (4, 1))
+b: vector((0, 0), (p, q))
+c: vector((0, 0), (4 + p, 1 + q))
+d: vector((p, q), (4, 1))
+segment((4, 1), (4 + p, 1 + q))
+segment((p, q), (4 + p, 1 + q))
+label((4.1, 0.6), "a")
+label((p - 0.5, q + 0.2), "b")
+label((4.2 + p, 1.1 + q), "a+b")
+style a: blue
+style b: red
+style c: purple
+style d: green
+value("|a+b|", sqrt((4 + p)^2 + (1 + q)^2))
+value("|a-b|", sqrt((4 - p)^2 + (1 - q)^2))
+p = 1 : [-3, 3, 0.1]
+q = 3 : [-1, 4, 0.1]</pre>
+<h1>3차원 공간 벡터</h1>
+<p>좌표를 세 개 쓰면 공간 그래프가 된다. 점선은 벡터의 끝에서 바닥(xy평면)으로 내린 수선과 그 발까지의 선분이다.<br>그래프를 끌면 회전하고, 더블클릭하면 처음 각도로 돌아간다.</p>
+<div data-math="block">\lVert\vec v\rVert=\sqrt{v_1^2+v_2^2+v_3^2}</div>
+<pre><code>view x[0, 4] y[0, 4] z[0, 4]
+v: vector((0, 0, 0), (p, q, h))
+segment((p, q, h), (p, q, 0))
+segment((0, 0, 0), (p, q, 0))
+segment((p, 0, 0), (p, q, 0))
+segment((0, q, 0), (p, q, 0))
+label((p, q, h), "v")
+style v: blue
+value("|v|", sqrt(p^2 + q^2 + h^2))
+p = 2 : [0, 4, 0.1]
+q = 3 : [0, 4, 0.1]
+h = 3 : [0, 4, 0.1]</code></pre>
+<pre data-graph="">view x[0, 4] y[0, 4] z[0, 4]
+v: vector((0, 0, 0), (p, q, h))
+segment((p, q, h), (p, q, 0))
+segment((0, 0, 0), (p, q, 0))
+segment((p, 0, 0), (p, q, 0))
+segment((0, q, 0), (p, q, 0))
+label((p, q, h), "v")
+style v: blue
+value("|v|", sqrt(p^2 + q^2 + h^2))
+p = 2 : [0, 4, 0.1]
+q = 3 : [0, 4, 0.1]
+h = 3 : [0, 4, 0.1]</pre>
+<h1>위치 벡터</h1>
+<p>원점 O에서 점까지의 벡터가 그 점의 위치 벡터다. 두 점을 잇는 벡터는 위치 벡터의 차로 구한다.<br>점 B를 옮기면 <span data-math="inline">\overrightarrow{AB}</span>의 성분과 길이가 바뀐다.</p>
+<div data-math="block">\overrightarrow{AB}=\overrightarrow{OB}-\overrightarrow{OA}</div>
+<pre><code>view x[-1, 7] y[-1, 5] equal
+u: vector((0, 0), (1, 3))
+v: vector((0, 0), (p, q))
+w: vector((1, 3), (p, q))
+A: point(1, 3)
+B: point(p, q)
+label((0.6, 3.4), "A")
+label((p + 0.2, q + 0.3), "B")
+style u: blue
+style v: red
+style w: purple
+value("AB의 x성분", p - 1)
+value("AB의 y성분", q - 3)
+value("|AB|", sqrt((p - 1)^2 + (q - 3)^2))
+p = 5 : [0, 6, 0.1]
+q = 2 : [0, 4, 0.1]</code></pre>
+<pre data-graph="">view x[-1, 7] y[-1, 5] equal
+u: vector((0, 0), (1, 3))
+v: vector((0, 0), (p, q))
+w: vector((1, 3), (p, q))
+A: point(1, 3)
+B: point(p, q)
+label((0.6, 3.4), "A")
+label((p + 0.2, q + 0.3), "B")
+style u: blue
+style v: red
+style w: purple
+value("AB의 x성분", p - 1)
+value("AB의 y성분", q - 3)
+value("|AB|", sqrt((p - 1)^2 + (q - 3)^2))
+p = 5 : [0, 6, 0.1]
+q = 2 : [0, 4, 0.1]</pre>
+<h1>벡터 내적</h1>
+<p>내적은 <span data-math="inline">b</span>를 <span data-math="inline">a</span> 위로 내린 정사영의 길이에 <span data-math="inline">a</span>의 길이를 곱한 값이다. 첫 번째 그래프는 정사영, 두 번째는 사잇각에 따른 내적의 변화다.<br>각이 90°이면 0이 되고, 90°를 넘으면 음수가 된다. ▶ 버튼을 누르면 각이 자동으로 변한다.</p>
+<div data-math="block">\vec a\cdot\vec b=a_1b_1+a_2b_2=\lVert\vec a\rVert\lVert\vec b\rVert\cos\theta</div>
+<pre><code>t = 60 : [0, 180, 1]
+animate t: 0 -&gt; 180, 6s, loop
+
+--- 정사영
+view x[-3.5, 4.5] y[-1, 4] equal
+a: vector((0, 0), (4, 0))
+b: vector((0, 0), (3cos(t*pi/180), 3sin(t*pi/180)))
+h: segment((3cos(t*pi/180), 3sin(t*pi/180)), (3cos(t*pi/180), 0))
+H: point(3cos(t*pi/180), 0)
+hide H.value
+style a: blue
+style b: red
+style h H: green
+value("a·b", 4*3cos(t*pi/180))
+
+--- 사잇각과 내적
+view x[0, 180] y[-14, 14]
+f(x) = 12cos(x*pi/180)
+line((0, 0), 0)
+point(f, t)</code></pre>
+<pre data-graph="">t = 60 : [0, 180, 1]
+animate t: 0 -&gt; 180, 6s, loop
+
+--- 정사영
+view x[-3.5, 4.5] y[-1, 4] equal
+a: vector((0, 0), (4, 0))
+b: vector((0, 0), (3cos(t*pi/180), 3sin(t*pi/180)))
+h: segment((3cos(t*pi/180), 3sin(t*pi/180)), (3cos(t*pi/180), 0))
+H: point(3cos(t*pi/180), 0)
+hide H.value
+style a: blue
+style b: red
+style h H: green
+value("a·b", 4*3cos(t*pi/180))
+
+--- 사잇각과 내적
+view x[0, 180] y[-14, 14]
+f(x) = 12cos(x*pi/180)
+line((0, 0), 0)
+point(f, t)</pre>
+<h1>벡터의 대수적 성질</h1>
+<p>첫 번째 그래프는 교환법칙이다. 어느 벡터를 먼저 더해도 같은 점에 도착한다.<br>두 번째 그래프는 분배법칙이다. <span data-math="inline">k\vec a</span>와 <span data-math="inline">k\vec b</span>를 이어 붙인 끝점이 <span data-math="inline">k(\vec a+\vec b)</span>의 끝점과 항상 일치한다.</p>
+<div data-math="block">\vec a+\vec b=\vec b+\vec a,\qquad k(\vec a+\vec b)=k\vec a+k\vec b</div>
+<pre><code>k = 1.2 : [-0.5, 1.4, 0.1]
+
+--- 교환법칙 a + b = b + a
+view x[-1, 6] y[-1, 6] equal
+a: vector((0, 0), (3, 1))
+b: vector((3, 1), (4, 4))
+c: vector((0, 0), (1, 3))
+d: vector((1, 3), (4, 4))
+s1: vector((0, 0), (4, 4))
+style a d: blue
+style b c: red
+style s1: purple
+
+--- 분배법칙 k(a + b) = ka + kb
+view x[-3, 7] y[-2, 6] equal
+ka: vector((0, 0), (3k, k))
+kb: vector((3k, k), (4k, 4k))
+sum1: vector((0, 0), (4k, 4k))
+segment((0, 0), (4, 4))
+style ka: blue
+style kb: red
+style sum1: purple
+value("k(a+b)의 x성분", k*(3 + 1))
+value("ka+kb의 x성분", 3k + 1*k)</code></pre>
+<pre data-graph="">k = 1.2 : [-0.5, 1.4, 0.1]
+
+--- 교환법칙 a + b = b + a
+view x[-1, 6] y[-1, 6] equal
+a: vector((0, 0), (3, 1))
+b: vector((3, 1), (4, 4))
+c: vector((0, 0), (1, 3))
+d: vector((1, 3), (4, 4))
+s1: vector((0, 0), (4, 4))
+style a d: blue
+style b c: red
+style s1: purple
+
+--- 분배법칙 k(a + b) = ka + kb
+view x[-3, 7] y[-2, 6] equal
+ka: vector((0, 0), (3k, k))
+kb: vector((3k, k), (4k, 4k))
+sum1: vector((0, 0), (4k, 4k))
+segment((0, 0), (4, 4))
+style ka: blue
+style kb: red
+style sum1: purple
+value("k(a+b)의 x성분", k*(3 + 1))
+value("ka+kb의 x성분", 3k + 1*k)</pre>
+<h1>벡터 외적</h1>
+<p>외적은 두 벡터에 모두 수직인 벡터이고, 그 크기는 두 벡터가 만드는 평행사변형의 넓이다.<br><span data-math="inline">\vec a=(2,0,k)</span>, <span data-math="inline">\vec b=(0,2,1)</span>일 때 <code>k</code>를 바꿔도 내적이 0으로 유지되어 항상 수직임을 확인할 수 있다.</p>
+<div data-math="block">\vec a\times\vec b=\begin{vmatrix}\mathbf i&amp;\mathbf j&amp;\mathbf k\\a_1&amp;a_2&amp;a_3\\b_1&amp;b_2&amp;b_3\end{vmatrix}</div>
+<pre><code>view x[-2, 3] y[-2, 3] z[-1, 4] angle[-60, 25]
+a: vector((0, 0, 0), (2, 0, k))
+b: vector((0, 0, 0), (0, 2, 1))
+c: vector((0, 0, 0), (-2k, -2, 4))
+S: polygon((0, 0, 0), (2, 0, k), (2, 2, k + 1), (0, 2, 1))
+label((2, 0, k), "a")
+label((0, 2, 1), "b")
+label((-2k, -2, 4), "a×b")
+style a: blue
+style b: red
+style c: purple
+style S: gray
+value("넓이 |a×b|", sqrt(4k^2 + 4 + 16))
+value("a·(a×b)", 2*(-2k) + 0*(-2) + k*4)
+value("b·(a×b)", 0*(-2k) + 2*(-2) + 1*4)
+k = 0.5 : [-1, 1, 0.1]</code></pre>
+<pre data-graph="">view x[-2, 3] y[-2, 3] z[-1, 4] angle[-60, 25]
+a: vector((0, 0, 0), (2, 0, k))
+b: vector((0, 0, 0), (0, 2, 1))
+c: vector((0, 0, 0), (-2k, -2, 4))
+S: polygon((0, 0, 0), (2, 0, k), (2, 2, k + 1), (0, 2, 1))
+label((2, 0, k), "a")
+label((0, 2, 1), "b")
+label((-2k, -2, 4), "a×b")
+style a: blue
+style b: red
+style c: purple
+style S: gray
+value("넓이 |a×b|", sqrt(4k^2 + 4 + 16))
+value("a·(a×b)", 2*(-2k) + 0*(-2) + k*4)
+value("b·(a×b)", 0*(-2k) + 2*(-2) + 1*4)
+k = 0.5 : [-1, 1, 0.1]</pre>
+<h1>벡터와 행렬식</h1>
+<p>2차 행렬식은 두 벡터가 만드는 평행사변형의 넓이(부호 포함)이고, 3차 행렬식은 세 벡터가 만드는 평행육면체의 부피다.<br><code>p</code>를 줄여 두 벡터의 방향을 바꾸면 행렬식이 0을 지나 음수가 된다.</p>
+<div data-math="block">\det(\vec a,\vec b)=\begin{vmatrix}a_1&amp;b_1\\a_2&amp;b_2\end{vmatrix}=a_1b_2-a_2b_1</div>
+<pre><code>p = 3 : [-2, 4, 0.1]
+h = 3 : [0.5, 3.5, 0.1]
+
+--- 2차 행렬식 = 넓이
+view x[-3, 6] y[-1, 5] equal
+polygon((0, 0), (p, 1), (p + 1, 4), (1, 3))
+a: vector((0, 0), (p, 1))
+b: vector((0, 0), (1, 3))
+style a: blue
+style b: red
+style polygon: gray
+value("det(a, b)", p*3 - 1*1)
+
+--- 3차 행렬식 = 부피
+view x[0, 4] y[0, 4] z[0, 4]
+polygon((0, 0, 0), (3, 0, 0), (4, 2, 0), (1, 2, 0))
+polygon((0, 1, h), (3, 1, h), (4, 3, h), (1, 3, h))
+polygon((0, 0, 0), (3, 0, 0), (3, 1, h), (0, 1, h))
+polygon((1, 2, 0), (4, 2, 0), (4, 3, h), (1, 3, h))
+polygon((0, 0, 0), (1, 2, 0), (1, 3, h), (0, 1, h))
+polygon((3, 0, 0), (4, 2, 0), (4, 3, h), (3, 1, h))
+a3: vector((0, 0, 0), (3, 0, 0))
+b3: vector((0, 0, 0), (1, 2, 0))
+c3: vector((0, 0, 0), (0, 1, h))
+style a3: blue
+style b3: red
+style c3: green
+style polygon polygon2 polygon3 polygon4 polygon5 polygon6: gray
+value("det(a, b, c)", 3*2*h)</code></pre>
+<pre data-graph="">p = 3 : [-2, 4, 0.1]
+h = 3 : [0.5, 3.5, 0.1]
+
+--- 2차 행렬식 = 넓이
+view x[-3, 6] y[-1, 5] equal
+polygon((0, 0), (p, 1), (p + 1, 4), (1, 3))
+a: vector((0, 0), (p, 1))
+b: vector((0, 0), (1, 3))
+style a: blue
+style b: red
+style polygon: gray
+value("det(a, b)", p*3 - 1*1)
+
+--- 3차 행렬식 = 부피
+view x[0, 4] y[0, 4] z[0, 4]
+polygon((0, 0, 0), (3, 0, 0), (4, 2, 0), (1, 2, 0))
+polygon((0, 1, h), (3, 1, h), (4, 3, h), (1, 3, h))
+polygon((0, 0, 0), (3, 0, 0), (3, 1, h), (0, 1, h))
+polygon((1, 2, 0), (4, 2, 0), (4, 3, h), (1, 3, h))
+polygon((0, 0, 0), (1, 2, 0), (1, 3, h), (0, 1, h))
+polygon((3, 0, 0), (4, 2, 0), (4, 3, h), (3, 1, h))
+a3: vector((0, 0, 0), (3, 0, 0))
+b3: vector((0, 0, 0), (1, 2, 0))
+c3: vector((0, 0, 0), (0, 1, h))
+style a3: blue
+style b3: red
+style c3: green
+style polygon polygon2 polygon3 polygon4 polygon5 polygon6: gray
+value("det(a, b, c)", 3*2*h)</pre>
+<h1>직선의 방정식</h1>
+<p>평면의 직선은 방정식으로 바로 쓸 수 있고, <code>x = 5</code>처럼 세로선도 된다. 검은 벡터는 직선 <span data-math="inline">2x-3y=-1</span>의 법선 벡터 <span data-math="inline">(2,-3)</span>이다.<br>공간의 직선은 지나는 점과 방향 벡터로 정한다. <code>t</code>를 움직이면 두 그래프의 점이 각자의 직선 위를 따라간다.</p>
+<div data-math="block">(x,y,z)=(x_0,y_0,z_0)+t\,(a,b,c)\quad\Longleftrightarrow\quad\frac{x-x_0}{a}=\frac{y-y_0}{b}=\frac{z-z_0}{c}</div>
+<pre><code>t = 1 : [-1, 1.4, 0.05]
+
+--- 평면의 직선
+view x[-3, 7] y[-3, 5] equal
+L: 2x - 3y = -1
+x = 5
+vector((1, 1), (3, -2))
+P: point(1 + 3t, 1 + 2t)
+
+--- 공간의 직선
+view x[-1, 3] y[-2, 4] z[-1, 2] angle[-35, 25]
+l: line((1, 1, 0), (1, 2, 1))
+v: vector((1, 1, 0), (2, 3, 1))
+Q: point(1 + t, 1 + 2t, t)
+segment((1 + t, 1 + 2t, t), (1 + t, 1 + 2t, 0))
+style l: blue
+style v: red</code></pre>
+<pre data-graph="">t = 1 : [-1, 1.4, 0.05]
+
+--- 평면의 직선
+view x[-3, 7] y[-3, 5] equal
+L: 2x - 3y = -1
+x = 5
+vector((1, 1), (3, -2))
+P: point(1 + 3t, 1 + 2t)
+
+--- 공간의 직선
+view x[-1, 3] y[-2, 4] z[-1, 2] angle[-35, 25]
+l: line((1, 1, 0), (1, 2, 1))
+v: vector((1, 1, 0), (2, 3, 1))
+Q: point(1 + t, 1 + 2t, t)
+segment((1 + t, 1 + 2t, t), (1 + t, 1 + 2t, 0))
+style l: blue
+style v: red</pre>
+<h1>평면의 방정식</h1>
+<p>평면은 지나는 한 점과 법선 벡터로 정해진다. 점 <span data-math="inline">(1,1,1)</span>을 지나고 법선이 <span data-math="inline">(1,1,k)</span>인 평면은 <span data-math="inline">x+y+kz=2+k</span>이다.<br><code>k</code>를 바꾸면 법선 벡터를 따라 평면이 기운다. 점선은 평면 위의 벡터이며, 법선과의 내적이 항상 0이다.</p>
+<div data-math="block">\vec n\cdot(\vec r-\vec r_0)=0\quad\Longleftrightarrow\quad ax+by+cz=d</div>
+<pre><code>view x[-1, 4] y[-1, 4] z[-1, 4] angle[70, 15]
+E: plane((1, 1, 1), (1, 1, k))
+v: vector((1, 1, 1), (2, 2, 1 + k))
+segment((1, 1, 1), (3, -1, 1))
+P: point(1, 1, 1)
+label((2, 2, 1 + k), "n")
+style v: red
+value("상수항 d", 1 + 1 + k)
+value("n·(평면 위의 벡터)", 1*2 + 1*(-2) + k*0)
+k = 1 : [-1, 2, 0.1]</code></pre>
+<pre data-graph="">view x[-1, 4] y[-1, 4] z[-1, 4] angle[70, 15]
+E: plane((1, 1, 1), (1, 1, k))
+v: vector((1, 1, 1), (2, 2, 1 + k))
+segment((1, 1, 1), (3, -1, 1))
+P: point(1, 1, 1)
+label((2, 2, 1 + k), "n")
+style v: red
+value("상수항 d", 1 + 1 + k)
+value("n·(평면 위의 벡터)", 1*2 + 1*(-2) + k*0)
+k = 1 : [-1, 2, 0.1]</pre>
+<h1>점과 평면과의 거리</h1>
+<p>점 P에서 평면 <span data-math="inline">x+y+z=3</span>에 내린 수선의 발 H까지의 거리가 점과 평면의 거리다.<br><code>k</code>로 점의 높이를 바꾸면 수선의 발과 거리가 함께 움직인다.</p>
+<div data-math="block">d=\frac{|ax_0+by_0+cz_0-d_0|}{\sqrt{a^2+b^2+c^2}}</div>
+<pre><code>view x[-1, 5] y[-1, 5] z[-1, 5] angle[70, 15]
+E: plane((1, 1, 1), (1, 1, 1))
+P: point(3, 3, k)
+H: point(3 - (3 + k)/3, 3 - (3 + k)/3, k - (3 + k)/3)
+d: segment((3, 3, k), (3 - (3 + k)/3, 3 - (3 + k)/3, k - (3 + k)/3))
+label((3, 3, k), "P")
+style d: red
+value("거리", abs(3 + 3 + k - 3)/sqrt(1^2 + 1^2 + 1^2))
+k = 3 : [0, 5, 0.1]</code></pre>
+<pre data-graph="">view x[-1, 5] y[-1, 5] z[-1, 5] angle[70, 15]
+E: plane((1, 1, 1), (1, 1, 1))
+P: point(3, 3, k)
+H: point(3 - (3 + k)/3, 3 - (3 + k)/3, k - (3 + k)/3)
+d: segment((3, 3, k), (3 - (3 + k)/3, 3 - (3 + k)/3, k - (3 + k)/3))
+label((3, 3, k), "P")
+style d: red
+value("거리", abs(3 + 3 + k - 3)/sqrt(1^2 + 1^2 + 1^2))
+k = 3 : [0, 5, 0.1]</pre>
+<h1>행렬 연산</h1>
+<p>행렬의 각 열은 기저 벡터가 옮겨 가는 곳이다. 회색 정사각형이 행렬 <span data-math="inline">A</span>에 의해 평행사변형으로 변한다.<br>▶ 버튼을 누르면 단위행렬에서 <span data-math="inline">A</span>까지 서서히 변하고, 넓이의 비율은 행렬식과 같다.</p>
+<div data-math="block">A=\begin{bmatrix}2&amp;-1\\1&amp;3\end{bmatrix},\qquad A\begin{bmatrix}x\\y\end{bmatrix}=x\begin{bmatrix}2\\1\end{bmatrix}+y\begin{bmatrix}-1\\3\end{bmatrix}</div>
+<pre><code>view x[-3, 5] y[-1, 5] equal
+U: polygon((0, 0), (1, 0), (1, 1), (0, 1))
+T: polygon((0, 0), (1 + m, m), (1, 1 + 3m), (-m, 1 + 2m))
+i1: vector((0, 0), (1 + m, m))
+j1: vector((0, 0), (-m, 1 + 2m))
+style U: gray
+style T: purple
+style i1: blue
+style j1: red
+value("det", (1 + m)*(1 + 2m) + m*m)
+m = 1 : [0, 1, 0.01]
+animate m: 0 -&gt; 1, 3s, loop</code></pre>
+<pre data-graph="">view x[-3, 5] y[-1, 5] equal
+U: polygon((0, 0), (1, 0), (1, 1), (0, 1))
+T: polygon((0, 0), (1 + m, m), (1, 1 + 3m), (-m, 1 + 2m))
+i1: vector((0, 0), (1 + m, m))
+j1: vector((0, 0), (-m, 1 + 2m))
+style U: gray
+style T: purple
+style i1: blue
+style j1: red
+value("det", (1 + m)*(1 + 2m) + m*m)
+m = 1 : [0, 1, 0.01]
+animate m: 0 -&gt; 1, 3s, loop</pre>
+<h1>연립 방정식</h1>
+<p>미지수가 두 개면 두 직선의 교점이, 세 개면 세 평면이 만나는 점이 해다.<br>첫 번째 그래프는 <code>intersect</code>가 교점을 자동으로 찾는다. 두 번째 그래프는 <span data-math="inline">x+y+z=4</span>, <span data-math="inline">x-y=1</span>, <span data-math="inline">y-2z=-1</span>의 해 <span data-math="inline">(2,1,1)</span>이다.</p>
+<div data-math="block">\begin{cases}2x+y=5\\x-y=1\end{cases}\quad\Longrightarrow\quad(x,y)=(2,1)</div>
+<pre><code>c = 5 : [0, 8, 0.1]
+
+--- 2x + y = c, x − y = 1
+view x[-3, 6] y[-3, 6] equal
+f(x) = c - 2x
+g(x) = x - 1
+intersect(f, g)
+
+--- 세 평면의 교점
+view x[-1, 4] y[-1, 4] z[-1, 4] angle[-55, 40]
+A: plane((2, 1, 1), (1, 1, 1))
+B: plane((2, 1, 1), (1, -1, 0))
+C: plane((2, 1, 1), (0, 1, -2))
+P: point(2, 1, 1)
+style A: blue
+style B: red
+style C: green</code></pre>
+<pre data-graph="">c = 5 : [0, 8, 0.1]
+
+--- 2x + y = c, x − y = 1
+view x[-3, 6] y[-3, 6] equal
+f(x) = c - 2x
+g(x) = x - 1
+intersect(f, g)
+
+--- 세 평면의 교점
+view x[-1, 4] y[-1, 4] z[-1, 4] angle[-55, 40]
+A: plane((2, 1, 1), (1, 1, 1))
+B: plane((2, 1, 1), (1, -1, 0))
+C: plane((2, 1, 1), (0, 1, -2))
+P: point(2, 1, 1)
+style A: blue
+style B: red
+style C: green</pre>
+<h1>평균 변화율</h1>
+<p>두 점을 잇는 할선의 기울기가 평균 변화율이다. <code>h</code>를 0에 가깝게 줄이면 할선이 초록색 접선에 겹쳐지고,<br>평균 변화율은 순간 변화율 <span data-math="inline">f'(1)=2</span>에 가까워진다.</p>
+<div data-math="block">\frac{\Delta y}{\Delta x}=\frac{f(1+h)-f(1)}{h}\;\xrightarrow{h\to0}\;f'(1)</div>
+<pre><code>f(x) = x^2
+secant(f, 1, 1 + h)
+tangent(f, 1)
+style secant: red
+style tangent: green
+h = 1 : [0.01, 2, 0.01]
+view x[-1, 4] y[-2, 9]</code></pre>
+<pre data-graph="">f(x) = x^2
+secant(f, 1, 1 + h)
+tangent(f, 1)
+style secant: red
+style tangent: green
+h = 1 : [0.01, 2, 0.01]
+view x[-1, 4] y[-2, 9]</pre>
+<h1>음함수 미분</h1>
+<p>원 <span data-math="inline">x^2+y^2=9</span>를 <span data-math="inline">x</span>로 미분하면 <span data-math="inline">2x+2y\,y'=0</span>이므로 <span data-math="inline">y'=-x/y</span>이다.<br>이 기울기를 평면 전체에 그린 방향장이 원과 어디서나 나란하고, 접선도 같은 기울기를 가진다.</p>
+<div data-math="block">x^2+y^2=9\quad\Longrightarrow\quad 2x+2y\,\frac{dy}{dx}=0\quad\Longrightarrow\quad\frac{dy}{dx}=-\frac{x}{y}</div>
+<pre><code>view x[-5, 5] y[-4, 4] equal
+C: x^2 + y^2 = 9
+y' = -x/y
+P: point(3cos(t*pi/180), 3sin(t*pi/180))
+T: line((3cos(t*pi/180), 3sin(t*pi/180)), -cos(t*pi/180)/sin(t*pi/180))
+style T: red
+value("기울기 -x/y", -cos(t*pi/180)/sin(t*pi/180))
+t = 60 : [5, 175, 1]</code></pre>
+<pre data-graph="">view x[-5, 5] y[-4, 4] equal
+C: x^2 + y^2 = 9
+y' = -x/y
+P: point(3cos(t*pi/180), 3sin(t*pi/180))
+T: line((3cos(t*pi/180), 3sin(t*pi/180)), -cos(t*pi/180)/sin(t*pi/180))
+style T: red
+value("기울기 -x/y", -cos(t*pi/180)/sin(t*pi/180))
+t = 60 : [5, 175, 1]</pre>
+<h1>삼각함수의 미분</h1>
+<p>파란 곡선이 원래 함수, 빨간 곡선이 <code>f'</code> 한 줄로 그린 도함수다. <span data-math="inline">\sin x</span>의 도함수는 <span data-math="inline">\cos x</span>, <span data-math="inline">\tan x</span>의 도함수는 <span data-math="inline">\sec^2x</span>이다.<br>접점 <code>t</code>를 움직이면 접선의 기울기가 빨간 곡선의 높이와 일치한다. <span data-math="inline">\tan x</span>는 점근선에서 곡선이 끊긴다.</p>
+<div data-math="block">(\sin x)'=\cos x,\qquad(\cos x)'=-\sin x,\qquad(\tan x)'=\sec^2x</div>
+<pre><code>t = 1 : [-1.4, 1.4, 0.05]
+
+--- sin x와 cos x
+view x[-2pi, 2pi] y[-2, 2]
+f(x) = sin(x)
+f'
+tangent(f, t)
+style tangent: green
+
+--- tan x와 sec² x
+view x[-4, 4] y[-6, 8]
+g(x) = tan(x)
+g'
+tangent(g, t)
+style tangent: green</code></pre>
+<pre data-graph="">t = 1 : [-1.4, 1.4, 0.05]
+
+--- sin x와 cos x
+view x[-2pi, 2pi] y[-2, 2]
+f(x) = sin(x)
+f'
+tangent(f, t)
+style tangent: green
+
+--- tan x와 sec² x
+view x[-4, 4] y[-6, 8]
+g(x) = tan(x)
+g'
+tangent(g, t)
+style tangent: green</pre>
+<h1>로그함수의 미분</h1>
+<p><span data-math="inline">\ln x</span>의 도함수는 <span data-math="inline">1/x</span>이다. 로그가 정의되지 않는 <span data-math="inline">x\le0</span>에서는 도함수도 그리지 않는다.<br>밑이 <span data-math="inline">a</span>인 로그는 <span data-math="inline">\ln x/\ln a</span>로 바꿔 쓴다. 보라색 곡선이 밑이 <code>a</code>인 로그함수다.</p>
+<div data-math="block">(\ln x)'=\frac1x,\qquad(\log_a x)'=\frac{1}{x\ln a}</div>
+<pre><code>f(x) = ln(x)
+f'
+g(x) = ln(x)/ln(a)
+tangent(f, t)
+style g: purple
+style tangent: green
+a = 2 : [1.5, 10, 0.1]
+t = 2 : [0.2, 6, 0.1]
+view x[-1, 8] y[-4, 4]</code></pre>
+<pre data-graph="">f(x) = ln(x)
+f'
+g(x) = ln(x)/ln(a)
+tangent(f, t)
+style g: purple
+style tangent: green
+a = 2 : [1.5, 10, 0.1]
+t = 2 : [0.2, 6, 0.1]
+view x[-1, 8] y[-4, 4]</pre>
+<h1>지수함수의 미분</h1>
+<p><span data-math="inline">a^x</span>의 도함수는 자기 자신에 <span data-math="inline">\ln a</span>를 곱한 것이다.<br>밑 <code>a</code>를 <span data-math="inline">e\approx2.718</span>에 맞추면 함수와 도함수가 겹치고, 그보다 작으면 도함수가 아래에, 크면 위에 놓인다.</p>
+<div data-math="block">(a^x)'=a^x\ln a,\qquad(e^x)'=e^x</div>
+<pre><code>f(x) = a^x
+f'
+tangent(f, t)
+style tangent: green
+value("ln a", ln(a))
+a = 2 : [1.2, 4, 0.01]
+t = 1 : [-2, 2, 0.05]
+view x[-3, 3] y[-1, 8]</code></pre>
+<pre data-graph="">f(x) = a^x
+f'
+tangent(f, t)
+style tangent: green
+value("ln a", ln(a))
+a = 2 : [1.2, 4, 0.01]
+t = 1 : [-2, 2, 0.05]
+view x[-3, 3] y[-1, 8]</pre>
+<h1>경사하강법</h1>
+<p>첫 번째 그래프는 1변수 함수에서 기울기의 반대 방향으로 네 번 이동한 결과다. 시작점 <code>i</code>가 언덕의 왼쪽인지 오른쪽인지에 따라 서로 다른 골짜기로 내려간다.<br>두 번째 그래프는 <span data-math="inline">x^2+3y^2</span>의 등고선 위에서 같은 과정을 나타낸 것이다. 학습률 <code>r</code>이 너무 크면 골짜기를 가로질러 진동한다.</p>
+<div data-math="block">\mathbf x_{k+1}=\mathbf x_k-\eta\,\nabla f(\mathbf x_k)</div>
+<pre><code>r = 0.05 : [0.01, 0.32, 0.01]
+i = 2 : [-2.2, 2.2, 0.1]
+
+--- 1변수 함수
+view x[-2.5, 2.5] y[0, 5]
+f(x) = x^4/4 - x^2 + x/4 + 2
+g(u) = u - r*f'(u)
+P0: point(f, i)
+P1: point(f, g(i))
+P2: point(f, g(g(i)))
+P3: point(f, g(g(g(i))))
+P4: point(f, g(g(g(g(i)))))
+hide P1.value P2.value P3.value
+style P0: black
+
+--- 2변수 함수의 등고선
+view x[-4.5, 4.5] y[-3, 3] equal
+c1: x^2 + 3y^2 = 1
+c2: x^2 + 3y^2 = 5
+c3: x^2 + 3y^2 = 11
+c4: x^2 + 3y^2 = 19
+style c1 c2 c3 c4: gray
+v1: vector((3.5, 1.5), (3.5*(1-2r), 1.5*(1-6r)))
+v2: vector((3.5*(1-2r), 1.5*(1-6r)), (3.5*(1-2r)^2, 1.5*(1-6r)^2))
+v3: vector((3.5*(1-2r)^2, 1.5*(1-6r)^2), (3.5*(1-2r)^3, 1.5*(1-6r)^3))
+v4: vector((3.5*(1-2r)^3, 1.5*(1-6r)^3), (3.5*(1-2r)^4, 1.5*(1-6r)^4))
+style v1 v2 v3 v4: red
+value("4번 이동 후 함숫값", (3.5*(1-2r)^4)^2 + 3*(1.5*(1-6r)^4)^2)</code></pre>
+<pre data-graph="">r = 0.05 : [0.01, 0.32, 0.01]
+i = 2 : [-2.2, 2.2, 0.1]
+
+--- 1변수 함수
+view x[-2.5, 2.5] y[0, 5]
+f(x) = x^4/4 - x^2 + x/4 + 2
+g(u) = u - r*f'(u)
+P0: point(f, i)
+P1: point(f, g(i))
+P2: point(f, g(g(i)))
+P3: point(f, g(g(g(i))))
+P4: point(f, g(g(g(g(i)))))
+hide P1.value P2.value P3.value
+style P0: black
+
+--- 2변수 함수의 등고선
+view x[-4.5, 4.5] y[-3, 3] equal
+c1: x^2 + 3y^2 = 1
+c2: x^2 + 3y^2 = 5
+c3: x^2 + 3y^2 = 11
+c4: x^2 + 3y^2 = 19
+style c1 c2 c3 c4: gray
+v1: vector((3.5, 1.5), (3.5*(1-2r), 1.5*(1-6r)))
+v2: vector((3.5*(1-2r), 1.5*(1-6r)), (3.5*(1-2r)^2, 1.5*(1-6r)^2))
+v3: vector((3.5*(1-2r)^2, 1.5*(1-6r)^2), (3.5*(1-2r)^3, 1.5*(1-6r)^3))
+v4: vector((3.5*(1-2r)^3, 1.5*(1-6r)^3), (3.5*(1-2r)^4, 1.5*(1-6r)^4))
+style v1 v2 v3 v4: red
+value("4번 이동 후 함숫값", (3.5*(1-2r)^4)^2 + 3*(1.5*(1-6r)^4)^2)</pre>
+<h1>부정적분</h1>
+<p>도함수가 <span data-math="inline">f</span>인 함수는 하나가 아니라 상수 <code>c</code>만큼 위아래로 옮긴 곡선 전체다.<br>방향장 <span data-math="inline">y'=f(x)</span>는 각 위치에서 원시함수의 기울기를 나타낸다. <code>c</code>를 바꿔도 보라색 원시함수는 항상 방향장을 따라간다.</p>
+<div data-math="block">\int(x^2-1)\,dx=\frac{x^3}{3}-x+C</div>
+<pre><code>f(x) = x^2 - 1
+y' = x^2 - 1
+F(x) = x^3/3 - x + c
+tangent(F, t)
+style F: purple
+style tangent: green
+c = 1 : [-3, 3, 0.1]
+t = 2 : [-2.5, 2.5, 0.1]
+view x[-3, 3] y[-4, 4]</code></pre>
+<pre data-graph="">f(x) = x^2 - 1
+y' = x^2 - 1
+F(x) = x^3/3 - x + c
+tangent(F, t)
+style F: purple
+style tangent: green
+c = 1 : [-3, 3, 0.1]
+t = 2 : [-2.5, 2.5, 0.1]
+view x[-3, 3] y[-4, 4]</pre>
+<h1>삼각함수의 부정적분</h1>
+<p>첫 번째 그래프는 <span data-math="inline">\cos x</span>와 원시함수 <span data-math="inline">\sin x+C</span>, 두 번째는 <span data-math="inline">\sin x</span>와 원시함수 <span data-math="inline">-\cos x+C</span>다.<br>접선의 기울기가 원래 함수의 값과 같다는 것으로 적분이 맞는지 확인할 수 있다.</p>
+<div data-math="block">\int\cos x\,dx=\sin x+C,\qquad\int\sin x\,dx=-\cos x+C</div>
+<pre><code>c = 0 : [-1.5, 1.5, 0.1]
+t = 1 : [-6, 6, 0.1]
+
+--- cos x의 부정적분
+view x[-2pi, 2pi] y[-3, 3]
+f(x) = cos(x)
+F(x) = sin(x) + c
+y' = cos(x)
+tangent(F, t)
+style F: purple
+style tangent: green
+
+--- sin x의 부정적분
+view x[-2pi, 2pi] y[-3, 3]
+g(x) = sin(x)
+G(x) = -cos(x) + c
+y' = sin(x)
+tangent(G, t)
+style G: purple
+style tangent: green</code></pre>
+<pre data-graph="">c = 0 : [-1.5, 1.5, 0.1]
+t = 1 : [-6, 6, 0.1]
+
+--- cos x의 부정적분
+view x[-2pi, 2pi] y[-3, 3]
+f(x) = cos(x)
+F(x) = sin(x) + c
+y' = cos(x)
+tangent(F, t)
+style F: purple
+style tangent: green
+
+--- sin x의 부정적분
+view x[-2pi, 2pi] y[-3, 3]
+g(x) = sin(x)
+G(x) = -cos(x) + c
+y' = sin(x)
+tangent(G, t)
+style G: purple
+style tangent: green</pre>
+<h1>구분구적법과 정적분</h1>
+<p>구간을 <code>n</code>등분한 직사각형의 넓이를 모두 더하면 곡선 아래 넓이에 가까워진다. <code>n</code>을 키우면 Σ 값이 ∫ 값 <span data-math="inline">8/3</span>에 수렴한다.<br>두 번째 그래프는 같은 합을 수열로 나타낸 것으로, 점선이 극한값이다.</p>
+<div data-math="block">\int_0^2x^2\,dx=\lim_{n\to\infty}\sum_{k=1}^{n}\left(\frac{2k}{n}\right)^2\frac2n=\frac83</div>
+<pre><code>n = 8 : [1, 100, 1]
+animate n: 1 -&gt; 60, 6s, once
+
+--- 직사각형의 합
+view x[-0.5, 2.5] y[-0.5, 4.5]
+f(x) = x^2
+riemann(f, [0, 2], n, right)
+integral(f, [0, 2])
+hide integral.area
+
+--- 합의 극한
+view x[0, 61] y[2, 9]
+a_n = sum(k, 1, n, (2k/n)^2 * 2/n), n in [1, 60]
+line((0, 8/3), 0)
+value("정적분", 8/3)</code></pre>
+<pre data-graph="">n = 8 : [1, 100, 1]
+animate n: 1 -&gt; 60, 6s, once
+
+--- 직사각형의 합
+view x[-0.5, 2.5] y[-0.5, 4.5]
+f(x) = x^2
+riemann(f, [0, 2], n, right)
+integral(f, [0, 2])
+hide integral.area
+
+--- 합의 극한
+view x[0, 61] y[2, 9]
+a_n = sum(k, 1, n, (2k/n)^2 * 2/n), n in [1, 60]
+line((0, 8/3), 0)
+value("정적분", 8/3)</pre>
