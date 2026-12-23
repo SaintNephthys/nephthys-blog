@@ -122,19 +122,44 @@
 }
 
 .fngraph__curve--c0 {
-  stroke: var(--fngraph-c0);
+  stroke: var(--fngraph-tint, var(--fngraph-c0));
 }
 
 .fngraph__curve--c1 {
-  stroke: var(--fngraph-c1);
+  stroke: var(--fngraph-tint, var(--fngraph-c1));
 }
 
 .fngraph__curve--c2 {
-  stroke: var(--fngraph-c2);
+  stroke: var(--fngraph-tint, var(--fngraph-c2));
 }
 
 .fngraph__curve--c3 {
-  stroke: var(--fngraph-c3);
+  stroke: var(--fngraph-tint, var(--fngraph-c3));
+}
+
+/* style 지시문의 색 — 요소에 직접 붙어 기본색 대신 쓰인다 (이름은 scene/types.ts의 STYLE_COLORS) */
+.fngraph__tint--blue {
+  --fngraph-tint: var(--fngraph-c0);
+}
+
+.fngraph__tint--red {
+  --fngraph-tint: var(--fngraph-c1);
+}
+
+.fngraph__tint--green {
+  --fngraph-tint: var(--fngraph-c2);
+}
+
+.fngraph__tint--purple {
+  --fngraph-tint: var(--fngraph-c3);
+}
+
+.fngraph__tint--black {
+  --fngraph-tint: var(--ink);
+}
+
+.fngraph__tint--gray {
+  --fngraph-tint: var(--text-muted);
 }
 
 .fngraph__cross {
@@ -149,7 +174,7 @@
 /* 추적점(point 도구)·접점 — 호버 점(채움)과 구분되는 링 형태 */
 .fngraph__point {
   fill: var(--bg);
-  stroke: var(--danger);
+  stroke: var(--fngraph-tint, var(--danger));
   stroke-width: 2;
 }
 
@@ -169,23 +194,23 @@
 
 /* 접선·할선 보조 직선 */
 .fngraph__aux {
-  stroke: var(--danger);
+  stroke: var(--fngraph-tint, var(--danger));
   stroke-width: 1.5;
 }
 
 /* 벡터 화살표 */
 .fngraph__vector {
-  stroke: var(--ink);
+  stroke: var(--fngraph-tint, var(--ink));
   stroke-width: 2;
 }
 
 .fngraph__vhead {
-  fill: var(--ink);
+  fill: var(--fngraph-tint, var(--ink));
 }
 
 /* 선분·직선(점근선 등) 보조선 */
 .fngraph__seg {
-  stroke: var(--text-muted);
+  stroke: var(--fngraph-tint, var(--text-muted));
   stroke-width: 1.5;
   stroke-dasharray: 5 3;
 }
@@ -194,7 +219,7 @@
 .fngraph__label {
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  fill: var(--text);
+  fill: var(--fngraph-tint, var(--text));
 }
 
 /* 적분 구간 — 곡선과 y=0 사이 음영 + 경계 세로선 */

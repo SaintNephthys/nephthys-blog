@@ -24,4 +24,6 @@ export type {
   SectionView,
   SegmentItem,
   SeqItem,
+  StyleColor,
+  ValueItem,
 } from './types'

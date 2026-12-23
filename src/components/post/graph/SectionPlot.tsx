@@ -38,11 +38,11 @@ interface Prep {
   fills: Array<{ key: string; d: string; cls: string }>
   bars: Array<{ key: string; d: string }>
   field: Array<{ key: string; x1: number; y1: number; x2: number; y2: number }>
-  curves: Array<{ key: string; d: string; color: number }>
+  curves: Array<{ key: string; d: string; color: number; tint: string }>
   auxLines: Array<{ key: string; x1: number; y1: number; x2: number; y2: number; cls: string }>
-  heads: Array<{ key: string; points: string }>
-  marks: Array<{ key: string; cx: number; cy: number; ring: boolean }>
-  texts: Array<{ key: string; x: number; y: number; text: string }>
+  heads: Array<{ key: string; points: string; tint: string }>
+  marks: Array<{ key: string; cx: number; cy: number; ring: boolean; tint?: string }>
+  texts: Array<{ key: string; x: number; y: number; text: string; tint: string }>
   readouts: Array<{ key: string; text: string }>
   hoverCurves: Array<{ id: string; label: string; evalX: (x: number) => number; color: number }>
   hoverEnabled: boolean
@@ -229,12 +229,14 @@ function build(
   const ny = Math.max(24, Math.min(96, Math.round((IMPLICIT_NX * innerH) / innerW)))
 
   for (const item of section.items) {
+    // style 지정 색 — 요소의 기본 클래스 뒤에 붙인다
+    const tint = item.color ? ` fngraph__tint--${item.color}` : ''
     switch (item.t) {
       case 'curve': {
         const evalX = xClosure(item.evalAt)
         if (isShown(item, 'curve')) {
           const pts = sampleCurve(evalX, xLo, xHi, yLo, yHi)
-          prep.curves.push({ key: item.id, d: lineGen(pts) ?? '', color: item.colorIndex })
+          prep.curves.push({ key: item.id, d: lineGen(pts) ?? '', color: item.colorIndex, tint })
         }
         if (isShown(item, 'hover'))
           prep.hoverCurves.push({
@@ -252,7 +254,7 @@ function build(
         let d = ''
         for (const [ax, ay, bx, by] of segments)
           d += `M${sx(ax).toFixed(2)},${sy(ay).toFixed(2)}L${sx(bx).toFixed(2)},${sy(by).toFixed(2)}`
-        prep.curves.push({ key: item.id, d, color: item.colorIndex })
+        prep.curves.push({ key: item.id, d, color: item.colorIndex, tint })
         break
       }
       case 'region': {
@@ -284,7 +286,7 @@ function build(
           item.range[0],
           item.range[1],
         )
-        prep.curves.push({ key: item.id, d: lineGen(pts) ?? '', color: item.colorIndex })
+        prep.curves.push({ key: item.id, d: lineGen(pts) ?? '', color: item.colorIndex, tint })
         break
       }
       case 'parametric': {
@@ -302,7 +304,7 @@ function build(
           item.range[0],
           item.range[1],
         )
-        prep.curves.push({ key: item.id, d: lineGen(pts) ?? '', color: item.colorIndex })
+        prep.curves.push({ key: item.id, d: lineGen(pts) ?? '', color: item.colorIndex, tint })
         break
       }
       case 'seq': {
@@ -351,9 +353,9 @@ function build(
         const env: Record<string, number> = { ...values, x: xAt }
         const yAt = item.of.evalAt(env)
         const m = item.deriv(env)
-        if (isShown(item, 'line')) fullLine(item.id, xAt, yAt, m, 'fngraph__aux')
+        if (isShown(item, 'line')) fullLine(item.id, xAt, yAt, m, `fngraph__aux${tint}`)
         if (Number.isFinite(yAt))
-          prep.marks.push({ key: `${item.id}:pt`, cx: sx(xAt), cy: sy(yAt), ring: true })
+          prep.marks.push({ key: `${item.id}:pt`, cx: sx(xAt), cy: sy(yAt), ring: true, tint })
         if (isShown(item, 'value'))
           prep.readouts.push({
             key: item.id,
@@ -368,13 +370,13 @@ function build(
         const fa = evalX(a)
         const fb = evalX(b)
         const m = (fb - fa) / (b - a)
-        if (isShown(item, 'line')) fullLine(item.id, a, fa, m, 'fngraph__aux')
+        if (isShown(item, 'line')) fullLine(item.id, a, fa, m, `fngraph__aux${tint}`)
         for (const [k, px2, py2] of [
           ['a', a, fa],
           ['b', b, fb],
         ] as const) {
           if (Number.isFinite(py2))
-            prep.marks.push({ key: `${item.id}:${k}`, cx: sx(px2), cy: sy(py2), ring: true })
+            prep.marks.push({ key: `${item.id}:${k}`, cx: sx(px2), cy: sy(py2), ring: true, tint })
         }
         if (isShown(item, 'value'))
           prep.readouts.push({
@@ -527,7 +529,7 @@ function build(
           py = item.py(values)
         } else break
         if (isShown(item, 'mark') && Number.isFinite(px) && Number.isFinite(py))
-          prep.marks.push({ key: item.id, cx: sx(px), cy: sy(py), ring: true })
+          prep.marks.push({ key: item.id, cx: sx(px), cy: sy(py), ring: true, tint })
         if (isShown(item, 'value'))
           prep.readouts.push({ key: item.id, text: `${item.label} = (${fmt(px)}, ${fmt(py)})` })
         break
@@ -540,7 +542,7 @@ function build(
         const bx = item.x2(values)
         const by = item.y2(values)
         if (![ax, ay, bx, by].every(Number.isFinite)) break
-        const cls = item.t === 'vector' ? 'fngraph__vector' : 'fngraph__seg'
+        const cls = (item.t === 'vector' ? 'fngraph__vector' : 'fngraph__seg') + tint
         prep.auxLines.push({ key: item.id, x1: sx(ax), y1: sy(ay), x2: sx(bx), y2: sy(by), cls })
         if (item.t === 'vector') {
           // 화살촉 — px 좌표계에서 종점 방향 삼각형
@@ -553,6 +555,7 @@ function build(
           const wy = ux * 0.45
           prep.heads.push({
             key: item.id,
+            tint,
             points: `${sx(bx)},${sy(by)} ${sx(bx) - ux + wx},${sy(by) - uy + wy} ${sx(bx) - ux - wx},${sy(by) - uy - wy}`,
           })
         }
@@ -560,7 +563,7 @@ function build(
       }
       case 'line': {
         if (!isShown(item, 'line')) break
-        fullLine(item.id, item.px(values), item.py(values), item.slope(values), 'fngraph__seg')
+        fullLine(item.id, item.px(values), item.py(values), item.slope(values), `fngraph__seg${tint}`)
         break
       }
       case 'label': {
@@ -568,7 +571,12 @@ function build(
         const lx = item.px(values)
         const ly = item.py(values)
         if (Number.isFinite(lx) && Number.isFinite(ly))
-          prep.texts.push({ key: item.id, x: sx(lx), y: sy(ly), text: item.text })
+          prep.texts.push({ key: item.id, x: sx(lx), y: sy(ly), text: item.text, tint })
+        break
+      }
+      case 'value': {
+        if (isShown(item, 'value'))
+          prep.readouts.push({ key: item.id, text: `${item.text} = ${fmt(item.value(values))}` })
         break
       }
       default:
@@ -676,7 +684,7 @@ function SectionPlot({ section, values, height }: SectionPlotProps) {
               {data.curves.map((c) => c.d && (
                 <path
                   key={c.key}
-                  className={`fngraph__curve fngraph__curve--c${c.color}`}
+                  className={`fngraph__curve fngraph__curve--c${c.color}${c.tint}`}
                   d={c.d}
                 />
               ))}
@@ -684,19 +692,19 @@ function SectionPlot({ section, values, height }: SectionPlotProps) {
                 <line key={l.key} className={l.cls} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} />
               ))}
               {data.heads.map((h) => (
-                <polygon key={h.key} className="fngraph__vhead" points={h.points} />
+                <polygon key={h.key} className={`fngraph__vhead${h.tint}`} points={h.points} />
               ))}
               {data.marks.map((m) => (
                 <circle
                   key={m.key}
-                  className={m.ring ? 'fngraph__point' : 'fngraph__dot'}
+                  className={(m.ring ? 'fngraph__point' : 'fngraph__dot') + (m.tint ?? '')}
                   cx={m.cx}
                   cy={m.cy}
                   r={m.ring ? 4.5 : 3.5}
                 />
               ))}
               {data.texts.map((t) => (
-                <text key={t.key} className="fngraph__label" x={t.x} y={t.y}>
+                <text key={t.key} className={`fngraph__label${t.tint}`} x={t.x} y={t.y}>
                   {t.text}
                 </text>
               ))}

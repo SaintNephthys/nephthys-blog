@@ -74,6 +74,7 @@ function GraphGuide() {
             [c('segment'), c('segment((x1, y1), (x2, y2))'), '점선 선분'],
             [c('line'), c('line((x, y), 기울기)'), '점선 직선(표시 범위 전체) — 점근선 용도'],
             [c('label'), c('label((x, y), "텍스트")'), '텍스트 주석'],
+            [c('value'), c('value("이름", 식)'), "계산값 표시 — 그래프 아래에 '이름 = 값' (내적·행렬식·거리 등)"],
           ]}
         />
       </Panel>
@@ -86,7 +87,7 @@ function GraphGuide() {
             [c('---'), c('--- 제목?'), '구역 분할(1~4개 — 2개 2×1, 3~4개 2×2). 첫 --- 이전은 공통 영역: param·상수·헬퍼·view·animate만'],
             [c('animate'), c('animate 이름: a -> b, 초s?, loop|once?'), 'param 자동 재생(기본 4s·loop). ▶/■ 토글 — 기본 정지'],
             [c('hide / show'), c('hide 아이템[.슬롯] / hide hover'), '표시 끄기/켜기. 슬롯 예: f.hover, integral.value, riemann.bars'],
-            [c('style'), '—', '예약됨 (아직 미지원)'],
+            [c('style'), c('style 이름 [이름…]: 색'), '선·점·글자의 색 — blue red green purple black gray. 구역 안에 씀'],
           ]}
         />
         <p className="graph-guide__note">

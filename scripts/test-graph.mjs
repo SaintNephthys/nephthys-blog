@@ -189,3 +189,30 @@ test('문장: x = 식은 음함수 곡선이다', () => {
   assert.throws(() => parseGraphSource('x = 1 : [0, 2]\ny = 1'), /예약된 변수/)
   assert.throws(() => parseGraphSource('x(t) = 2t\ny = 1'), /예약된 변수/)
 })
+
+test('값 표시: value("이름", 식)이 param을 따라 계산된다', () => {
+  const { items, env } = parse('p = 1 : [0, 5]\nvalue("a·b = (내적)", 3p + 2)\ndot: value("d", p)')
+  assert.deepEqual(items.map((it) => [it.t, it.id]), [['value', 'value'], ['value', 'dot']])
+  assert.equal(items[0].text, 'a·b = (내적)')
+  near(items[0].value(env), 5)
+  near(items[0].value({ p: 4 }), 14)
+  assert.throws(() => parseGraphSource('value(3)'), /1행.*"이름", 식/)
+  assert.throws(() => parseGraphSource('value(a, 3)'), /1행.*큰따옴표/)
+  assert.throws(() => parseGraphSource('value("a", x)'), /1행.*알 수 없는 식별자/)
+})
+
+test('값 표시: value는 예약어가 아니다 (기존 게시물 호환)', () => {
+  near(parse('value = 3 : [0, 5]\ny = value*x').items[0].evalAt({ value: 3, x: 2 }), 6)
+  near(parse('value(x) = 2(x)\ny = value(x)').items[1].evalAt({ x: 2 }), 4)
+  assert.equal(parse('value: y = x').items[0].id, 'value')
+})
+
+test('색: style이 대상 아이템에만 적용된다', () => {
+  const src = 'a: vector((0,0),(1,2))\nb: vector((0,0),(2,1))\nf(x) = x\nsegment((0,0),(1,1))\nstyle a f: red\nstyle a: blue'
+  assert.deepEqual(parse(src).items.map((it) => it.color), ['blue', undefined, 'red', undefined])
+  assert.throws(() => parseGraphSource('a: vector((0,0),(1,2))\nstyle a: pink'), /2행.*알 수 없는 색/)
+  assert.throws(() => parseGraphSource('y = x\nstyle a: red'), /2행.*아이템이 아닙니다/)
+  assert.throws(() => parseGraphSource('R: y < x\nstyle R: red'), /2행.*색을 지정할 수 없습니다/)
+  assert.throws(() => parseGraphSource('y = x\nstyle y red'), /2행.*형태입니다/)
+  assert.throws(() => parseGraphSource('style y: red\n---\ny = x'), /1행.*구역/)
+})

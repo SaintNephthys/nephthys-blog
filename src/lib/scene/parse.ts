@@ -28,14 +28,16 @@ import {
   type EvalFn,
   type Expr,
 } from '../expr'
-import type {
-  AnimateDef,
-  FnRef,
-  ParamDef,
-  Scene,
-  SceneItem,
-  SceneSection,
-  SectionView,
+import {
+  STYLE_COLORS,
+  type StyleColor,
+  type AnimateDef,
+  type FnRef,
+  type ParamDef,
+  type Scene,
+  type SceneItem,
+  type SceneSection,
+  type SectionView,
 } from './types'
 
 const NAME = '[A-Za-z][A-Za-z0-9]*'
@@ -52,6 +54,11 @@ const TOOLS = new Set([
   'line',
   'label',
 ])
+/**
+ * 나중에 추가된 도구 — 이름을 예약하지 않는다. 이미 param·함수 이름으로 쓴 게시물이
+ * 있을 수 있으므로(widening), '='가 없는 호출 문장일 때만 도구로 본다.
+ */
+const SOFT_TOOLS = new Set(['value'])
 const DIRECTIVES = new Set(['view', 'animate', 'show', 'hide', 'style'])
 /** 전면 예약 변수 — 어떤 사용자 이름으로도 금지 (theta는 극곡선 판별 근거라 포함) */
 const RESERVED_VARS = new Set(['x', 'y', 'theta'])
@@ -83,7 +90,23 @@ const TYPE_SLOTS: Record<SceneItem['t'], readonly string[]> = {
   segment: ['line'],
   line: ['line'],
   label: ['text'],
+  value: ['value'],
 }
+
+/** style로 색을 바꿀 수 있는 타입 — 선·점·글자로 그려지는 것만 (채움·막대·점열은 제외) */
+const STYLABLE: ReadonlySet<SceneItem['t']> = new Set([
+  'curve',
+  'implicit',
+  'polar',
+  'parametric',
+  'tangent',
+  'secant',
+  'point',
+  'vector',
+  'segment',
+  'line',
+  'label',
+])
 
 /* ── 문자열 유틸 (괄호·대괄호 깊이와 "문자열"을 존중하는 스캐너) ─────────── */
 
@@ -151,6 +174,13 @@ interface PendingHide {
   section: number
   show: boolean
   target: string
+}
+
+interface PendingStyle {
+  no: number
+  section: number
+  target: string
+  color: StyleColor
 }
 
 interface PendingIntersect {
@@ -403,6 +433,7 @@ export function parseGraphSource(src: string): Scene {
   let defaultView: SectionView = { equal: false }
   const animations: AnimateDef[] = []
   const pendingHides: PendingHide[] = []
+  const pendingStyles: PendingStyle[] = []
   const pendingIntersects: PendingIntersect[] = []
 
   const idCounts = new Map<string, number>()
@@ -786,6 +817,19 @@ export function parseGraphSource(src: string): Scene {
         push(section, { ...base, t: 'label', id: label ?? makeId('label', section), px, py, text: m![1] })
         return
       }
+      case 'value': {
+        arity(tool, args, '"이름", 식', args.length === 2, no)
+        const m = /^"(.+)"$/.exec(args[0])
+        if (!m) fail(no, `value의 첫 인자는 "큰따옴표"로 감싼 이름입니다 (예: value("a·b", 3p + q))`)
+        push(section, {
+          ...base,
+          t: 'value',
+          id: label ?? makeId('value', section),
+          text: m![1],
+          value: scalarExpr(args[1], no),
+        })
+        return
+      }
       default:
         fail(no, `알 수 없는 도구: ${tool}`)
     }
@@ -829,8 +873,15 @@ export function parseGraphSource(src: string): Scene {
                 pendingHides.push({ no: l.no, section: l.section, show: firstWord === 'show', target })
               return
             }
-            case 'style':
-              fail(l.no, `style 지시문은 예약되어 있습니다 (아직 지원되지 않음)`)
+            case 'style': {
+              const m = /^([^:]+):\s*(\S+)$/.exec(rest)
+              if (!m) fail(l.no, `style은 'style 이름 [이름…]: 색' 형태입니다 (예: style a: red)`)
+              const color = STYLE_COLORS.find((c) => c === m![2])
+              if (!color)
+                fail(l.no, `알 수 없는 색: '${m![2]}' (${STYLE_COLORS.join('·')} 중 하나)`)
+              for (const target of m![1].split(/\s+/).filter(Boolean))
+                pendingStyles.push({ no: l.no, section: l.section, target, color: color! })
+            }
           }
         },
       }
@@ -843,7 +894,10 @@ export function parseGraphSource(src: string): Scene {
     }
 
     const toolMatch = TOOL_RE.exec(t)
-    if (toolMatch && TOOLS.has(toolMatch[1])) {
+    if (
+      toolMatch &&
+      (TOOLS.has(toolMatch[1]) || (SOFT_TOOLS.has(toolMatch[1]) && !findTop(t, ['='])))
+    ) {
       const args = topSplit(toolMatch[2], ',')
       return {
         kind: 'tool',
@@ -1059,6 +1113,17 @@ export function parseGraphSource(src: string): Scene {
       const hidden = item!.hidden as Set<string>
       if (p.show) hidden.delete(slot)
       else hidden.add(slot)
+    })
+  }
+
+  // style 적용 (행 순서 — 같은 대상은 나중 것이 이긴다)
+  for (const p of pendingStyles) {
+    attempt(p.no, () => {
+      const item = sections[p.section].items.find((it) => it.id === p.target)
+      if (!item) fail(p.no, `'${p.target}'은(는) 이 구역의 아이템이 아닙니다 (라벨 또는 아이템 이름)`)
+      if (!STYLABLE.has(item!.t))
+        fail(p.no, `'${p.target}'(${item!.t})은(는) 색을 지정할 수 없습니다 (선·점·글자만 가능)`)
+      item!.color = p.color
     })
   }
 

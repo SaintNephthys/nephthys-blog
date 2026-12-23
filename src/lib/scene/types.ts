@@ -33,12 +33,18 @@ export interface SectionView {
   equal: boolean
 }
 
+/** style 지시문의 색 이름 — 실제 색은 graph.css의 .fngraph__tint--<이름>이 정한다 */
+export const STYLE_COLORS = ['blue', 'red', 'green', 'purple', 'black', 'gray'] as const
+export type StyleColor = (typeof STYLE_COLORS)[number]
+
 /** 아이템 공통 — id는 show/hide·readout 라벨·도구 참조의 대상 */
 interface ItemBase {
   id: string
   /** hide 지시문으로 꺼진 슬롯 이름들 ('*' = 아이템 전체) */
   hidden: ReadonlySet<string>
   line: number
+  /** style 지시문으로 지정한 색 — 없으면 타입별 기본색 */
+  color?: StyleColor
 }
 
 export interface CurveItem extends ItemBase {
@@ -191,6 +197,13 @@ export interface LabelItem extends ItemBase {
   text: string
 }
 
+/** 계산값 표시 — 그림 없이 readout에 '이름 = 값' 한 줄 */
+export interface ValueItem extends ItemBase {
+  t: 'value'
+  text: string
+  value: EvalFn
+}
+
 export type SceneItem =
   | CurveItem
   | ImplicitItem
@@ -209,6 +222,7 @@ export type SceneItem =
   | SegmentItem
   | LineItem
   | LabelItem
+  | ValueItem
 
 export interface SceneSection {
   title?: string
