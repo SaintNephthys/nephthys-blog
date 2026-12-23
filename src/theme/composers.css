@@ -3,7 +3,7 @@
    ============================================================ */
 
 /* ============================================================
-   그래프 삽입·편집 창 (GraphComposer) — |분류|문장 팔레트|DSL + 실시간 미리보기|
+   그래프 삽입·편집 창 (GraphComposer) — |분류|문장 팔레트|DSL + 실시간 미리보기|(AI 채팅)|
    ============================================================ */
 .graphdlg-backdrop {
   position: fixed;
@@ -41,6 +41,30 @@
   color: var(--heading);
 }
 
+/* AI 채팅을 펼치면 창이 넓어지고 오른쪽에 채팅 열이 붙는다 */
+.graphdlg--chat {
+  width: min(1560px, 96vw);
+}
+
+.graphdlg__title-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.graphdlg__toggle {
+  height: 1.9rem;
+  padding: 0 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.graphdlg__toggle--on,
+.graphdlg__toggle--on:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
 .graphdlg__close {
   width: 2rem;
   height: 2rem;
@@ -72,7 +96,7 @@
   padding: 0 0.6rem 0.6rem;
 }
 
-.graphdlg__col:last-child {
+.graphdlg__col--dsl {
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
@@ -93,7 +117,7 @@
   color: var(--text-muted);
 }
 
-.graphdlg__col:last-child h4 {
+.graphdlg__col--dsl h4 {
   margin: 0 -0.9rem 0;
   padding: 0.5rem 0.9rem;
 }
@@ -189,6 +213,260 @@
   border-top: 1px solid var(--border);
 }
 
+/* AI 채팅 열 (GraphAgentChat) */
+.graphdlg--chat .graphdlg__cols {
+  grid-template-columns: 11rem 14rem minmax(0, 1fr) 22rem;
+}
+
+.graphdlg__chat {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+}
+
+.graphdlg__chat[hidden] {
+  display: none;
+}
+
+.graphdlg__chat-head {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.graphdlg__agents {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+}
+
+.graphdlg__agent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  height: 2rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.graphdlg__agent:disabled {
+  cursor: default;
+}
+
+.graphdlg__agent--on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--heading);
+}
+
+.graphdlg__dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.graphdlg__dot--ok {
+  background: var(--success);
+}
+
+.graphdlg__dot--bad {
+  background: var(--danger);
+}
+
+.graphdlg__dot--wait {
+  background: var(--warn);
+}
+
+.graphdlg__conn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.graphdlg__conn span {
+  min-width: 0;
+  max-height: 6rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.graphdlg__mini {
+  flex: none;
+  height: 1.7rem;
+  padding: 0 0.6rem;
+  font-size: 0.75rem;
+}
+
+.graphdlg__log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem;
+}
+
+.graphdlg__chat-empty p {
+  margin: 0 0 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.graphdlg__example {
+  display: block;
+  width: 100%;
+  margin: 0 0 0.35rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.graphdlg__example:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.graphdlg__msg {
+  max-width: 100%;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-m);
+  background: var(--bg-subtle);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.graphdlg__msg p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.graphdlg__msg--user {
+  align-self: flex-end;
+  max-width: 88%;
+  background: var(--accent-soft);
+  color: var(--heading);
+}
+
+.graphdlg__msg--error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.graphdlg__msg--wait {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.graphdlg__msg p.graphdlg__msg-note {
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--warn);
+}
+
+.graphdlg__msg p.graphdlg__msg-note--bad {
+  color: var(--danger);
+}
+
+.graphdlg__msg details {
+  margin-top: 0.45rem;
+  font-size: 0.75rem;
+}
+
+.graphdlg__msg summary {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.graphdlg__msg pre {
+  margin: 0.35rem 0 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.graphdlg__msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.45rem;
+}
+
+.graphdlg__applied {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--success);
+}
+
+.graphdlg__ask {
+  padding: 0.6rem 0.75rem 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.graphdlg__ask textarea {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+  color: var(--heading);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  resize: none;
+}
+
+.graphdlg__ask textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.15);
+}
+
+.graphdlg__ask-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.graphdlg__ask-hint {
+  flex: 1;
+  font-size: 0.6875rem;
+  text-align: right;
+  color: var(--text-faint);
+}
+
 /* 빈 버퍼 적용 알림 */
 .graphdlg__alert-backdrop {
   position: absolute;
@@ -214,10 +492,29 @@
   font-size: 0.9375rem;
 }
 
+/* 네 열을 다 놓기 좁으면 채팅을 펼친 동안 분류·팔레트를 접는다 */
+@media (max-width: 1240px) {
+  .graphdlg--chat .graphdlg__cols {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+  }
+
+  .graphdlg--chat .graphdlg__col:not(.graphdlg__col--dsl) {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
-  .graphdlg__cols {
-    grid-template-columns: 1fr;
+  .graphdlg__cols,
+  .graphdlg--chat .graphdlg__cols {
+    grid-template-columns: minmax(0, 1fr);
     overflow-y: auto;
+  }
+
+  .graphdlg__chat {
+    order: -1;
+    height: 26rem;
+    border-left: 0;
+    border-bottom: 1px solid var(--border);
   }
 
   .graphdlg__col {
