@@ -28,6 +28,7 @@ import {
   type AlignMode,
 } from '../../lib/draw/ops'
 import { docToSvg, svgToDoc } from '../../lib/draw/svg'
+import { useBackdropClose } from './useBackdropClose'
 import {
   emptyDoc,
   type DrawDoc,
@@ -55,7 +56,10 @@ import {
 
 type Tool = 'select' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'text'
 
+/** 새 도형의 임시본 — 한 자리만 쓴다 */
 const DRAFT_KEY = 'nephthys-draw-doc'
+/** 기존 파일 편집의 임시본 — 새 도형 임시본을 덮지 않도록 게시물·파일별로 나눈다 */
+const fileDraftKey = (scope: string, file: string) => `${DRAFT_KEY}:${scope}/${file}`
 const MIN_DRAW = 6 // 이보다 작은 드래그는 실수로 보고 버린다 (논리 px)
 const HANDLE = 7
 const GRID = 24 // 격자 주선 간격(표시)
@@ -64,6 +68,8 @@ const GUIDE_THRESH = 5 // 이 거리(논리 px) 안이면 다른 도형의 가�
 
 /** 저장·불러오기 위임 — EditorPage가 slug 맥락을 알고 구현한다 */
 export interface DrawingApi {
+  /** 게시물 식별자(slug) — 파일별 임시본 구분용 (다른 글의 같은 파일명과 섞이지 않게) */
+  scope: string
   /** SVG 업로드(+신규면 본문 삽입). 성공 시 true. overwrite면 같은 이름을 덮어쓴다 */
   save(svgText: string, baseName: string, overwrite: boolean): Promise<boolean>
   /** 게시물의 svg 이미지 파일명 목록 */
@@ -77,11 +83,13 @@ interface DraftPayload {
   savedAt: string
   fileName?: string
   loadedFrom?: string | null
+  /** 파일 편집의 원본 SVG — 다시 열 때 파일이 그사이 바뀌었으면 임시본을 버린다 */
+  source?: string
 }
 
-function loadDraft(): DraftPayload | null {
+function loadDraft(key: string): DraftPayload | null {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<DraftPayload>
     // 임베드 검증 로직 재사용을 위해 SVG 왕복으로 문서를 검증한다
@@ -94,6 +102,7 @@ function loadDraft(): DraftPayload | null {
           savedAt: parsed.savedAt,
           fileName: typeof parsed.fileName === 'string' ? parsed.fileName : undefined,
           loadedFrom: typeof parsed.loadedFrom === 'string' ? parsed.loadedFrom : null,
+          source: typeof parsed.source === 'string' ? parsed.source : undefined,
         }
       : null
   } catch {
@@ -208,13 +217,13 @@ type Gesture =
 
 interface DrawComposerProps {
   api: DrawingApi
-  /** 지정 시 이 svg를 열어 편집 (본문 '도형 EDIT' 칩 진입 — localStorage 임시본 무시) */
+  /** 지정 시 이 svg를 열어 편집 (본문 '도형 편집' 진입 — 이 파일의 임시본이 있으면 이어서 연다) */
   initialFile?: string | null
   onClose: () => void
 }
 
 function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
-  const draft = useMemo(() => (initialFile ? null : loadDraft()), [initialFile])
+  const draft = useMemo(() => (initialFile ? null : loadDraft(DRAFT_KEY)), [initialFile])
   const [doc, setDoc] = useState<DrawDoc>(() => draft?.doc ?? emptyDoc())
   const [tool, setTool] = useState<Tool>('rect')
   const [role, setRole] = useState<RoleKey>('alert')
@@ -235,6 +244,8 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
   const [loadedFrom, setLoadedFrom] = useState<string | null>(draft?.loadedFrom ?? null)
   const [fileList, setFileList] = useState<string[]>([])
   const [savedAt, setSavedAt] = useState<string | null>(draft?.savedAt ?? null)
+  /** 파일 편집을 임시본에서 이어서 열었는지 — 되돌리기로 원본에 갈 수 있음을 안내한다 */
+  const [resumed, setResumed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const [bindHint, setBindHint] = useState<string | null>(null)
@@ -251,8 +262,14 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
   // 포커스를 빼앗아 blur → 빈 텍스트 커밋 → 도형 제거로 이어진다
   const pendingEditRef = useRef<Shape | null>(null)
   const apiRef = useRef(api)
+  const metaRef = useRef({ fileName, loadedFrom })
+  /** 마지막으로 저장된(또는 막 열린) 상태 — 이와 다를 때만 임시 저장한다 */
+  const savedRef = useRef({ doc, fileName, loadedFrom })
+  /** 파일에서 연 문서의 원본 SVG */
+  const sourceRef = useRef<string | undefined>(undefined)
   useEffect(() => {
     apiRef.current = api
+    metaRef.current = { fileName, loadedFrom }
   })
 
   /** 모든 문서 갱신의 단일 통로 — 바인딩 재계산 불변식을 여기서 유지한다 */
@@ -308,25 +325,50 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
     }
   }, [])
 
+  /** 현재 편집의 임시본 자리 — 파일 편집으로 열었으면 그 파일(불러오기로 바꿨으면 바꾼 파일) */
+  const draftKey = () =>
+    initialFile
+      ? fileDraftKey(apiRef.current.scope, metaRef.current.loadedFrom ?? initialFile)
+      : DRAFT_KEY
+
+  const saveDraftNow = () => {
+    const state = { doc: docRef.current, ...metaRef.current }
+    const savedAtNow = new Date().toISOString()
+    const payload: DraftPayload = { ...state, savedAt: savedAtNow }
+    if (initialFile) payload.source = sourceRef.current
+    try {
+      localStorage.setItem(draftKey(), JSON.stringify(payload))
+    } catch {
+      return // 저장 공간 부족 등 — 편집은 계속할 수 있어야 한다
+    }
+    savedRef.current = state
+    setSavedAt(savedAtNow)
+    setResumed(false)
+  }
+
+  /** 저장되지 않은 변경이 있을 때만 임시 저장 — 열기만 한 문서는 저장하지 않는다 */
+  const saveDraftIfChanged = () => {
+    const saved = savedRef.current
+    const { fileName: name, loadedFrom: from } = metaRef.current
+    if (docRef.current === saved.doc && name === saved.fileName && from === saved.loadedFrom) return
+    if (docRef.current.shapes.length === 0 && histRef.current.past.length === 0) return
+    saveDraftNow()
+  }
+  const flushRef = useRef(saveDraftIfChanged)
+  useEffect(() => {
+    flushRef.current = saveDraftIfChanged
+  })
+
   // 임시 저장: 변경 500ms 후 자동 (명시적 버튼과 같은 저장소)
   useEffect(() => {
-    if (doc.shapes.length === 0 && histRef.current.past.length === 0) return
-    const timer = window.setTimeout(() => {
-      const savedAtNow = new Date().toISOString()
-      localStorage.setItem(
-        DRAFT_KEY,
-        JSON.stringify({ doc, savedAt: savedAtNow, fileName, loadedFrom }),
-      )
-      setSavedAt(savedAtNow)
-    }, 500)
+    const timer = window.setTimeout(() => flushRef.current(), 500)
     return () => window.clearTimeout(timer)
   }, [doc, fileName, loadedFrom])
 
-  const saveDraftNow = () => {
-    const savedAtNow = new Date().toISOString()
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ doc, savedAt: savedAtNow, fileName, loadedFrom }))
-    setSavedAt(savedAtNow)
-  }
+  // 닫힐 때 — 대기 중이던 임시 저장이 취소되므로 마지막 변경을 바로 저장한다
+  useEffect(() => () => flushRef.current(), [])
+
+  const backdrop = useBackdropClose(onClose)
 
   const selection = doc.shapes.filter((s) => selectedIds.has(s.id))
   const single = selection.length === 1 ? selection[0] : undefined
@@ -858,30 +900,46 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
     setLoadedFrom(null)
   }
 
-  /** svg 파일을 문서로 로드해 상태를 맞춘다 — apply(next)로 갱신 방식 선택 */
-  const applyLoadedFile = async (name: string, apply: (next: DrawDoc) => void) => {
+  /** svg 파일을 문서로 읽는다 — 실패하면 안내하고 null */
+  const readFile = async (name: string): Promise<{ doc: DrawDoc; text: string } | null> => {
     const text = await apiRef.current.load(name)
     const loaded = text ? svgToDoc(text) : null
-    if (!loaded) {
+    if (!text || !loaded) {
       window.alert(
         text
           ? '도형 문서 메타데이터가 없는 SVG라 편집할 수 없습니다.'
           : 'SVG를 불러오지 못했습니다.',
       )
-      return
+      return null
     }
-    apply(loaded)
-    setSelectedIds(new Set())
-    setFileName(name.replace(/\.svg$/i, ''))
-    setLoadedFrom(name)
+    return { doc: loaded, text }
   }
 
-  // 본문 '도형 EDIT' 칩 진입 — 지정 파일을 열어 시작 (되돌리기 지점 없이 초기 상태로)
+  // 본문 '도형 편집' 진입 — 지정 파일을 열어 시작 (되돌리기 지점 없이 초기 상태로).
+  // 닫기 전 편집하던 임시본이 있으면 원본 위에 얹어 연다(되돌리기 = 원본)
   useEffect(() => {
     if (!initialFile) return
     let cancelled = false
-    void applyLoadedFile(initialFile, (next) => {
-      if (!cancelled) applyDoc(next)
+    void readFile(initialFile).then((loaded) => {
+      if (cancelled || !loaded) return
+      applyDoc(loaded.doc)
+      sourceRef.current = loaded.text
+      let name = initialFile.replace(/\.svg$/i, '')
+      let from: string | null = initialFile
+      const key = fileDraftKey(apiRef.current.scope, initialFile)
+      const kept = loadDraft(key)
+      if (kept && kept.source === loaded.text) {
+        histRef.current.past.push(docRef.current)
+        applyDoc(kept.doc)
+        name = kept.fileName ?? name
+        from = kept.loadedFrom ?? null
+        setSavedAt(kept.savedAt)
+        setResumed(true)
+      } else if (kept) localStorage.removeItem(key) // 파일이 그사이 바뀌었다 — 낡은 임시본
+      savedRef.current = { doc: docRef.current, fileName: name, loadedFrom: from }
+      setSelectedIds(new Set())
+      setFileName(name)
+      setLoadedFrom(from)
     })
     return () => {
       cancelled = true
@@ -894,7 +952,13 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
       !window.confirm('현재 캔버스를 불러온 문서로 교체할까요? (되돌리기 가능)')
     )
       return
-    await applyLoadedFile(name, commit)
+    const loaded = await readFile(name)
+    if (!loaded) return
+    commit(loaded.doc)
+    sourceRef.current = loaded.text
+    setSelectedIds(new Set())
+    setFileName(name.replace(/\.svg$/i, ''))
+    setLoadedFrom(name)
   }
 
   const apply = async () => {
@@ -908,7 +972,9 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
     try {
       const ok = await apiRef.current.save(docToSvg(doc), base, overwrite)
       if (ok) {
-        localStorage.removeItem(DRAFT_KEY)
+        localStorage.removeItem(draftKey())
+        if (initialFile) localStorage.removeItem(fileDraftKey(apiRef.current.scope, initialFile))
+        savedRef.current = { doc: docRef.current, ...metaRef.current } // 닫힐 때 다시 저장하지 않게
         onClose()
       }
     } finally {
@@ -1033,7 +1099,7 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
   ]
 
   return createPortal(
-    <div className="drawdlg-backdrop" onClick={onClose}>
+    <div className="drawdlg-backdrop" {...backdrop}>
       <div
         className="drawdlg"
         role="dialog"
@@ -1368,6 +1434,7 @@ function DrawComposer({ api, initialFile, onClose }: DrawComposerProps) {
 
         <div className="drawdlg__footer">
           <span className="drawdlg__saved">
+            {resumed && '임시 저장본에서 이어서 편집 중 — 되돌리면 원본 · '}
             {savedAt
               ? `임시 저장됨 ${new Date(savedAt).toLocaleTimeString('ko-KR', { hour12: false })}`
               : ''}

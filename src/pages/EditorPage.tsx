@@ -249,6 +249,7 @@ function EditorPage() {
 
   /** 도형 모달 위임 — 저장(신규는 커서에 삽입, 덮어쓰기는 삽입 생략)·목록·불러오기 */
   const drawingApi: DrawingApi = {
+    scope: savedSlug ?? '',
     save: async (svgText, baseName, overwriteRequested) => {
       if (!form) return false
       const slug = savedSlug ?? (await save())
