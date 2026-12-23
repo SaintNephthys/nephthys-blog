@@ -44,6 +44,9 @@ yarn-error.log*
 .pnpm-debug.log*
 reference-files/
 
+# 렌더·테스트 결과 임시 저장 — 스크린샷, 검증 스크립트, 측정값 (로컬 전용)
+tmp/
+
 # 구현 문서 — 로컬에만 기록하고 저장소에는 올리지 않는다
 # (설계·구현 이력: docs/implementation-plan.md, 그래프 DSL 개발 노트: docs/function-graph-devnotes.md,
 #  에이전트 지침: CLAUDE.md)
