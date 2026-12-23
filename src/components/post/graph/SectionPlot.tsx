@@ -4,7 +4,7 @@ import { area as makeArea, line as makeLine } from 'd3-shape'
 import { marchingSquares } from '../../../lib/plot/marching'
 import { findRoots, integrate } from '../../../lib/plot/numeric'
 import { BASE_SAMPLES, sampleCurve, sampleParametric } from '../../../lib/plot/sample'
-import { isShown, type SceneSection } from '../../../lib/scene'
+import { isShown, localKey, type SceneSection } from '../../../lib/scene'
 import { MARGIN } from './constants'
 import { fmt } from './fmt'
 import { useMeasuredWidth } from './useMeasuredWidth'
@@ -20,6 +20,9 @@ const AREA_SAMPLES = 400
 const IMPLICIT_NX = 96
 const FIELD_COLS = 14
 const MAX_RIEMANN = 400
+/** 문장 변수의 env 키 — 같은 이름의 param을 덮지 않는다 */
+const N_KEY = localKey('n')
+const S_KEY = localKey('s')
 
 type Scale = ReturnType<typeof scaleLinear<number, number>>
 
@@ -94,9 +97,9 @@ function build(
         break
       }
       case 'parametric': {
-        const env: Record<string, number> = { ...values, s: 0 }
+        const env: Record<string, number> = { ...values, [S_KEY]: 0 }
         for (let i = 0; i <= 200; i += 1) {
-          env.s = item.range[0] + ((item.range[1] - item.range[0]) * i) / 200
+          env[S_KEY] = item.range[0] + ((item.range[1] - item.range[0]) * i) / 200
           feed(item.fy(env))
         }
         break
@@ -111,9 +114,9 @@ function build(
         break
       }
       case 'seq': {
-        const env: Record<string, number> = { ...values, n: 0 }
+        const env: Record<string, number> = { ...values, [N_KEY]: 0 }
         for (let n = Math.ceil(item.range[0]); n <= item.range[1]; n += 1) {
-          env.n = n
+          env[N_KEY] = n
           feed(item.term(env))
         }
         break
@@ -286,14 +289,14 @@ function build(
       }
       case 'parametric': {
         if (!isShown(item, 'curve')) break
-        const env: Record<string, number> = { ...values, s: 0 }
+        const env: Record<string, number> = { ...values, [S_KEY]: 0 }
         const pts = sampleParametric(
           (s) => {
-            env.s = s
+            env[S_KEY] = s
             return item.fx(env)
           },
           (s) => {
-            env.s = s
+            env[S_KEY] = s
             return item.fy(env)
           },
           item.range[0],
@@ -304,9 +307,9 @@ function build(
       }
       case 'seq': {
         if (!isShown(item, 'points')) break
-        const env: Record<string, number> = { ...values, n: 0 }
+        const env: Record<string, number> = { ...values, [N_KEY]: 0 }
         for (let n = Math.ceil(item.range[0]); n <= item.range[1]; n += 1) {
-          env.n = n
+          env[N_KEY] = n
           const v = item.term(env)
           if (Number.isFinite(v))
             prep.marks.push({ key: `${item.id}:${n}`, cx: sx(n), cy: sy(v), ring: false })
@@ -444,8 +447,8 @@ function build(
             : item.method === 'right' ? a + (i + 1) * w
             : a + (i + 0.5) * w
           const v = evalX(xi)
+          sum += v * w // 정의되지 않는 막대가 있으면 합도 정의되지 않는다(— 표시)
           if (!Number.isFinite(v)) continue
-          sum += v * w
           d += `M${sx(a + i * w).toFixed(2)},${base.toFixed(2)}L${sx(a + i * w).toFixed(2)},${sy(clampY(v)).toFixed(2)}L${sx(a + (i + 1) * w).toFixed(2)},${sy(clampY(v)).toFixed(2)}L${sx(a + (i + 1) * w).toFixed(2)},${base.toFixed(2)}Z`
         }
         if (isShown(item, 'bars')) prep.bars.push({ key: item.id, d })

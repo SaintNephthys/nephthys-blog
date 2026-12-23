@@ -114,8 +114,13 @@ export function deriveExpr(e: Expr, wrt: string, isUserFn: (name: string) => boo
       // ^: 지수가 상수면 멱법칙, 아니면 일반형 u^v·(v'·ln u + v·u'/u)
       const dl = d(l)
       const dr = d(r)
-      if (isNum(dr, 0))
-        return bin('*', bin('*', r, bin('^', l, bin('-', r, ONE))), dl)
+      if (isNum(dr, 0)) {
+        const power = bin('*', bin('*', r, bin('^', l, bin('-', r, ONE))), dl)
+        if (isNum(r) || isNum(power, 0)) return power
+        // 지수가 식(sum의 k, param)이면 값이 0일 수 있다 — x^0의 도함수는 0인데
+        // 멱법칙을 그대로 쓰면 x = 0에서 0·0^-1 = NaN이 된다
+        return { t: 'if', cond: { t: 'cmp', op: '<=', l: call('abs', r), r: ZERO }, a: ZERO, b: power }
+      }
       return bin(
         '*',
         bin('^', l, r),

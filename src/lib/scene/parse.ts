@@ -22,7 +22,9 @@ import {
   FnRegistry,
   freeVars,
   isReservedWord,
+  localKey,
   parseExpr,
+  renameVar,
   type EvalFn,
   type Expr,
 } from '../expr'
@@ -201,6 +203,8 @@ export function parseGraphSource(src: string): Scene {
   const scalarDecls: Array<{ name: string; rhs: string; no: number }> = []
   const scalarNames = new Set<string>()
   const labelNames = new Set<string>()
+  /** 구역별로 이미 쓰인 아이템 이름(라벨·함수) — 자동 id가 피해야 한다. '구역:이름' */
+  const takenIds = new Set<string>()
 
   const FN_DEF_RE = new RegExp(`^(${NAME})\\s*\\(\\s*(${NAME})\\s*\\)\\s*=([^=].*)$`)
   const LABEL_RE = new RegExp(`^(${NAME})\\s*:\\s*(.+)$`)
@@ -225,6 +229,7 @@ export function parseGraphSource(src: string): Scene {
       const [, name, rest] = label
       validateName(name, no, 'label')
       labelNames.add(name)
+      takenIds.add(`${section}:${name}`)
       // 라벨된 y = … 곡선은 이름으로 호출 가능한 함수로도 등록 (intersect·tangent 참조용)
       const yForm = /^y\s*=([^=].*)$/.exec(rest)
       if (yForm) fnDecls.set(name, { formal: 'x', rhs: yForm[1].trim(), no, section })
@@ -238,6 +243,7 @@ export function parseGraphSource(src: string): Scene {
       if (isReservedWord(formal) || (RESERVED_VARS.has(formal) && formal !== 'x'))
         fail(no, `함수 인자 이름으로 '${formal}'을(를) 쓸 수 없습니다`)
       fnDecls.set(name, { formal, rhs: rhs.trim(), no, section })
+      takenIds.add(`${section}:${name}`)
       return
     }
 
@@ -246,6 +252,8 @@ export function parseGraphSource(src: string): Scene {
       const [, name, rhs] = scalar
       // r = 식: 우변에 theta가 있으면 극곡선(아이템) — 스칼라 선언이 아니다
       if (name === 'r' && /theta|θ/.test(rhs)) return
+      // x = 식: 세로선·x = y^2 같은 방정식(음함수). 'x = 1 : [0, 2]'는 param 오용이라 아래에서 거부
+      if (name === 'x' && topSplit(rhs, ':').length === 1) return
       if (CONTEXT_SCALARS.has(name)) {
         if (scalarNames.has(name) || fnDecls.has(name) || labelNames.has(name))
           fail(no, `'${name}'이(가) 이미 선언되었습니다`)
@@ -350,9 +358,18 @@ export function parseGraphSource(src: string): Scene {
 
   /* ── 식 컴파일 헬퍼 ── */
 
-  const compileWith = (srcExpr: string, extra: readonly string[], no: number): EvalFn => {
+  /** local은 같은 이름의 param을 가리는 문장 변수(수열 n·매개변수 s) — env 키는 localKey(local) */
+  const compileWith = (
+    srcExpr: string,
+    extra: readonly string[],
+    no: number,
+    local?: 'n' | 's',
+  ): EvalFn => {
     try {
-      return compileAst(parseExpr(srcExpr), new Set([...scalarSet, ...extra]), reg)
+      const parsed = parseExpr(srcExpr)
+      if (!local) return compileAst(parsed, new Set([...scalarSet, ...extra]), reg)
+      const key = localKey(local)
+      return compileAst(renameVar(parsed, local, key), new Set([...scalarSet, ...extra, key]), reg)
     } catch (e) {
       throw new Error(`${no}행: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
     }
@@ -389,12 +406,20 @@ export function parseGraphSource(src: string): Scene {
   const pendingIntersects: PendingIntersect[] = []
 
   const idCounts = new Map<string, number>()
-  /** 자동 id는 구역 단위로 유일 — hide 대상이 구역 안에서 예측 가능해야 한다 */
+  /**
+   * 자동 id는 구역 단위로 유일 — hide 대상이 구역 안에서 예측 가능해야 한다.
+   * 저자가 붙인 라벨·함수 이름과 겹치면 다음 번호로 넘어간다(intersect·hide가 엉뚱한 아이템을 잡는 것 방지)
+   */
   const makeId = (base: string, section: number): string => {
     const key = `${section}:${base}`
-    const c = (idCounts.get(key) ?? 0) + 1
+    let c = idCounts.get(key) ?? 0
+    let id: string
+    do {
+      c += 1
+      id = c === 1 ? base : `${base}${c}`
+    } while (takenIds.has(`${section}:${id}`))
     idCounts.set(key, c)
-    return c === 1 ? base : `${base}${c}`
+    return id
   }
   const push = (section: number, item: SceneItem) => {
     sections[section].items.push(item)
@@ -484,13 +509,13 @@ export function parseGraphSource(src: string): Scene {
       const pieces = topSplit(seq[2], ',')
       if (pieces.length !== 2) fail(no, `수열은 '이름_n = 식, n in [시작, 끝]' 형태입니다`)
       const range = parseRange(pieces[1], 'n', no)
-      const term = compileWith(pieces[0], ['n'], no)
+      const term = compileWith(pieces[0], [], no, 'n')
       const id = label ?? makeId(`${seq[1]}_n`, section)
       push(section, { t: 'seq', id, label: `${seq[1]}_n`, hidden: newHidden(), line: no, term, range })
       return
     }
-    if (!new RegExp(`^${NAME}$`).test(lhs)) {
-      // 좌변이 식 → 음함수
+    if (lhs === 'x' || !new RegExp(`^${NAME}$`).test(lhs)) {
+      // 좌변이 식(또는 x 단독 — 세로선 등) → 음함수
       buildImplicit(lhs, rhs, no, section, label)
       return
     }
@@ -586,8 +611,8 @@ export function parseGraphSource(src: string): Scene {
     const coords = topSplit(tuple![1], ',')
     if (coords.length !== 2) fail(no, `순서쌍은 (x식, y식) 두 성분이어야 합니다`)
     const range = parseRange(pieces[1], 's', no)
-    const fx = compileWith(coords[0], ['s'], no)
-    const fy = compileWith(coords[1], ['s'], no)
+    const fx = compileWith(coords[0], [], no, 's')
+    const fy = compileWith(coords[1], [], no, 's')
     push(section, {
       t: 'parametric',
       id: label ?? makeId('curve', section),

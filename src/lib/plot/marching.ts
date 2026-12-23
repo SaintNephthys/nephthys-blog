@@ -15,6 +15,45 @@ export interface MarchResult {
   polygons: Array<Array<[number, number]>>
 }
 
+const POLE_ITERS = 10
+
+/**
+ * 격자 변의 부호 변화가 F = 0이 아니라 극점(±∞로 부호가 바뀜)인지 — 근으로 좁히면
+ * 양끝 값이 0으로, 극점으로 좁히면 커진다. (cx, cy)는 선형 보간한 교차점.
+ */
+function isPoleCrossing(
+  F: (x: number, y: number) => number,
+  [ax, ay, av]: [number, number, number],
+  [bx, by, bv]: [number, number, number],
+  cx: number,
+  cy: number,
+): boolean {
+  const min0 = Math.min(Math.abs(av), Math.abs(bv))
+  const max0 = Math.max(Math.abs(av), Math.abs(bv))
+  // 매끄러운 근은 보간점의 값이 이미 0에 가깝다 — 대부분 여기서 끝난다
+  if (Math.abs(F(cx, cy)) <= 0.5 * min0) return false
+  let lo = 0
+  let hi = 1
+  let fLo = av
+  let fHi = bv
+  for (let k = 0; k < POLE_ITERS; k += 1) {
+    const t = (lo + hi) / 2
+    const v = F(ax + t * (bx - ax), ay + t * (by - ay))
+    if (Number.isNaN(v)) return false
+    if (!Number.isFinite(v)) return true
+    if (v > 0 === av > 0) {
+      lo = t
+      fLo = v
+    } else {
+      hi = t
+      fHi = v
+    }
+  }
+  const min1 = Math.min(Math.abs(fLo), Math.abs(fHi))
+  const max1 = Math.max(Math.abs(fLo), Math.abs(fHi))
+  return min1 > 2 * min0 && max1 > 0.5 * max0
+}
+
 export function marchingSquares(
   F: (x: number, y: number) => number,
   x0: number,
@@ -51,7 +90,7 @@ export function marchingSquares(
       ]
       if (corners.some((c) => Number.isNaN(c[2]))) continue
 
-      const crossings: Array<[number, number]> = []
+      const crossings: Array<[number, number, boolean]> = []
       const poly: Array<[number, number]> = []
       for (let k = 0; k < 4; k += 1) {
         const [ax, ay, av] = corners[k]
@@ -61,25 +100,32 @@ export function marchingSquares(
           const t = av / (av - bv) // av + t(bv-av) = 0 지점 선형 보간
           const cx = ax + t * (bx - ax)
           const cy = ay + t * (by - ay)
-          crossings.push([cx, cy])
+          crossings.push([cx, cy, isPoleCrossing(F, corners[k], corners[(k + 1) % 4], cx, cy)])
           poly.push([cx, cy])
         }
       }
+      // 극점을 지나는 변은 곡선이 아니다(y/x = 1의 x = 0) — 채움 경계(poly)로만 쓴다
+      const connect = (p: number, q: number) => {
+        const [px, py, pPole] = crossings[p]
+        const [qx, qy, qPole] = crossings[q]
+        if (!pPole && !qPole) segments.push([px, py, qx, qy])
+      }
       if (crossings.length === 2) {
-        segments.push([crossings[0][0], crossings[0][1], crossings[1][0], crossings[1][1]])
+        connect(0, 1)
       } else if (crossings.length === 4) {
-        // 안장(saddle) — 셀 중앙값 부호로 짝을 정한다
+        // 안장(saddle) — 중앙값이 첫 꼭짓점과 같은 부호면 그 대각선 영역이 중앙으로
+        // 이어지므로 나머지 두 꼭짓점을 각각 잘라 낸다. 다르면 첫 대각선 쪽을 잘라 낸다
         const cx = (gx(i) + gx(i + 1)) / 2
         const cy = (gy(j) + gy(j + 1)) / 2
         const center = F(cx, cy)
         const firstPositive = corners[0][2] > 0
-        const pairFirst = (center > 0) === firstPositive
-        if (pairFirst) {
-          segments.push([crossings[0][0], crossings[0][1], crossings[3][0], crossings[3][1]])
-          segments.push([crossings[1][0], crossings[1][1], crossings[2][0], crossings[2][1]])
+        const firstJoined = (center > 0) === firstPositive
+        if (firstJoined) {
+          connect(0, 1)
+          connect(2, 3)
         } else {
-          segments.push([crossings[0][0], crossings[0][1], crossings[1][0], crossings[1][1]])
-          segments.push([crossings[2][0], crossings[2][1], crossings[3][0], crossings[3][1]])
+          connect(0, 3)
+          connect(1, 2)
         }
       }
       if (wantFill && poly.length >= 3) polygons.push(poly)

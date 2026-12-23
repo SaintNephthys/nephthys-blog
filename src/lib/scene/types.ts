@@ -78,6 +78,7 @@ export interface PolarItem extends ItemBase {
 export interface ParametricItem extends ItemBase {
   t: 'parametric'
   /** env + s */
+  /** env 키는 localKey('s') */
   fx: EvalFn
   fy: EvalFn
   range: [number, number]
@@ -88,6 +89,7 @@ export interface SeqItem extends ItemBase {
   t: 'seq'
   label: string
   /** env + n */
+  /** env 키는 localKey('n') */
   term: EvalFn
   range: [number, number]
 }

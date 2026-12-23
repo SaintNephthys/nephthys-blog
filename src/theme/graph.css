@@ -82,7 +82,8 @@
 
 .fngraph__svg {
   display: block;
-  touch-action: none;
+  /* 가로 끌기는 호버(값 읽기), 세로 끌기는 페이지 스크롤 — none이면 모바일에서 그래프가 스크롤을 막는다 */
+  touch-action: pan-y;
 }
 
 .fngraph__grid {

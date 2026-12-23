@@ -9,13 +9,14 @@
  * 실패 시 수치 미분 폴백) 클로저를 order별로 캐시한다.
  */
 
-import type { Expr } from './ast'
+import { localKey, renameVar, type Expr } from './ast'
 import { BINARY_FUNCS, CONSTANTS, UNARY_FUNCS } from './builtins'
 import { deriveExpr, NonDifferentiableError } from './derive'
 
 export type EvalFn = (vars: Record<string, number>) => number
 
 export interface UserFnDef {
+  /** 인자의 env 키(localKey) — 본문도 이 이름으로 바뀌어 있다 */
   formal: string
   body: Expr
 }
@@ -30,7 +31,11 @@ export class FnRegistry {
   scalarNames: ReadonlySet<string> = new Set()
 
   define(name: string, formal: string, body: Expr): void {
-    this.defs.set(name, { formal, body })
+    const key = localKey(formal)
+    this.defs.set(name, {
+      formal: key,
+      body: key === formal ? body : renameVar(body, formal, key),
+    })
   }
 
   has(name: string): boolean {
@@ -46,8 +51,9 @@ export class FnRegistry {
   }
 
   /**
-   * name의 order계 도함수 평가 클로저 — env에는 formal 이름으로 인자를 담는다.
+   * name의 order계 도함수 평가 클로저 — env에는 formal(localKey) 이름으로 인자를 담는다.
    * 기호 미분이 안 되는 본문은 한 단계 아래 도함수의 중앙차분으로 폴백.
+   * 도함수의 정의역은 원함수를 넘지 못한다 — ln(x)' = 1/x가 x < 0에서도 값을 내지 않게 막는다.
    */
   evalOf(name: string, order: number): EvalFn {
     const key = `${name}'${order}`
@@ -78,6 +84,9 @@ export class FnRegistry {
           return (hi - lo) / (2 * NUMERIC_H)
         }
       }
+      const original = this.evalOf(name, 0)
+      const derived = fn
+      fn = (env) => (Number.isNaN(original(env)) ? NaN : derived(env))
     }
     this.cache.set(key, fn)
     return fn

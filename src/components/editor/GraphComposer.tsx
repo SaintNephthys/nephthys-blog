@@ -1,6 +1,7 @@
 import { useDeferredValue, useState } from 'react'
 import { createPortal } from 'react-dom'
 import FunctionGraph from '../post/graph/FunctionGraph'
+import { useBackdropClose } from './useBackdropClose'
 
 /**
  * 그래프 삽입·편집 창 — |분류|문장 팔레트|DSL 편집 + 실시간 그래프 미리보기| 3열.
@@ -48,6 +49,7 @@ const GROUPS: GroupDef[] = [
         needsFn: 'f(x) = x^3 - 3x',
       },
       { key: 'implicit', name: '음함수 곡선', desc: '방정식 (x·y 포함) — 원·이차곡선', lines: ['x^2 + y^2 = 4'] },
+      { key: 'vline', name: '세로선', desc: 'x = 식 — 세로선·옆으로 누운 곡선(x = y^2)', lines: ['x = 2'] },
       { key: 'region', name: '부등식 영역', desc: '부등식의 참 영역을 음영으로', lines: ['y <= x'] },
       { key: 'polar', name: '극곡선', desc: 'r = theta의 식', lines: ['r = 1 + cos(theta)'] },
       {
@@ -236,6 +238,7 @@ function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
   // 타이핑 중 매 키 입력마다 그래프를 다시 그리지 않도록 미리보기는 지연 값으로
   const preview = useDeferredValue(buffer.trim())
   const editing = initialSpec !== undefined
+  const backdrop = useBackdropClose(onClose)
 
   const group = GROUPS.find((g) => g.key === groupKey) ?? GROUPS[0]
 
@@ -263,7 +266,7 @@ function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
   // portal로 body에 렌더 — .app-content(z-index: 1) 스태킹 컨텍스트 안에 갇히면
   // z-index 40이어도 상단바(z-index: 20) 등 상위 레이어 뒤로 숨는다
   return createPortal(
-    <div className="graphdlg-backdrop" onClick={onClose}>
+    <div className="graphdlg-backdrop" {...backdrop}>
       <div
         className="graphdlg"
         role="dialog"

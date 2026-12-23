@@ -57,6 +57,38 @@ export function freeVars(
   return out
 }
 
+/**
+ * 지역 변수(함수 인자·수열 n·매개변수 s)의 env 키. 식별자로 쓸 수 없는 문자를 붙여
+ * 같은 이름의 param·상수를 덮지 않게 한다 — env는 호출된 함수에도 그대로 전달되므로,
+ * 이름을 그대로 쓰면 그 함수 본문의 param까지 가려진다(동적 스코프 버그).
+ * x·y·theta는 전면 예약어라 충돌이 없어 원래 이름을 쓴다.
+ */
+export const localKey = (name: string): string => (name === 'x' ? name : `@${name}`)
+
+/** 자유변수 from을 to로 바꾼 새 식 — 지역 변수를 localKey로 옮길 때 쓴다 */
+export function renameVar(e: Expr, from: string, to: string): Expr {
+  const r = (x: Expr) => renameVar(x, from, to)
+  switch (e.t) {
+    case 'num':
+      return e
+    case 'var':
+      return e.name === from ? { t: 'var', name: to } : e
+    case 'neg':
+      return { ...e, e: r(e.e) }
+    case 'bin':
+    case 'cmp':
+      return { ...e, l: r(e.l), r: r(e.r) }
+    case 'call':
+      return { ...e, args: e.args.map(r) }
+    case 'if':
+      return { ...e, cond: r(e.cond), a: r(e.a), b: r(e.b) }
+    case 'sum':
+      if (e.binder === from)
+        throw new Error(`sum 변수 '${from}'이(가) 기존 이름과 충돌합니다`)
+      return { ...e, from: r(e.from), to: r(e.to), body: r(e.body) }
+  }
+}
+
 /** 호출된 함수 이름 수집 — 사용자 함수 재귀(순환 정의) 검출용 */
 export function calledNames(e: Expr, out: Set<string> = new Set()): Set<string> {
   switch (e.t) {

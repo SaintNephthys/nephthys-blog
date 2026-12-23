@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.mjs",
     "build:posts": "node scripts/build-posts.mjs",
     "lint": "eslint .",
+    "test:graph": "node --test scripts/test-graph.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
