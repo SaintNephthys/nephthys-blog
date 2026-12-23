@@ -38,6 +38,7 @@ import {
   type SceneItem,
   type SceneSection,
   type SectionView,
+  type Tuple,
 } from './types'
 
 const NAME = '[A-Za-z][A-Za-z0-9]*'
@@ -58,7 +59,7 @@ const TOOLS = new Set([
  * 나중에 추가된 도구 — 이름을 예약하지 않는다. 이미 param·함수 이름으로 쓴 게시물이
  * 있을 수 있으므로(widening), '='가 없는 호출 문장일 때만 도구로 본다.
  */
-const SOFT_TOOLS = new Set(['value'])
+const SOFT_TOOLS = new Set(['value', 'plane', 'polygon'])
 const DIRECTIVES = new Set(['view', 'animate', 'show', 'hide', 'style'])
 /** 전면 예약 변수 — 어떤 사용자 이름으로도 금지 (theta는 극곡선 판별 근거라 포함) */
 const RESERVED_VARS = new Set(['x', 'y', 'theta'])
@@ -91,9 +92,28 @@ const TYPE_SLOTS: Record<SceneItem['t'], readonly string[]> = {
   line: ['line'],
   label: ['text'],
   value: ['value'],
+  polygon: ['area'],
+  vector3: ['line'],
+  segment3: ['line'],
+  line3: ['line'],
+  plane: ['area'],
+  point3: ['mark', 'value'],
+  label3: ['text'],
 }
 
-/** style로 색을 바꿀 수 있는 타입 — 선·점·글자로 그려지는 것만 (채움·막대·점열은 제외) */
+/** 공간에만 있는 타입 — polygon은 성분 수로, value는 어느 구역에나 */
+const SPACE_TYPES: ReadonlySet<SceneItem['t']> = new Set([
+  'vector3',
+  'segment3',
+  'line3',
+  'plane',
+  'point3',
+  'label3',
+])
+const isSpaceItem = (item: SceneItem): boolean =>
+  SPACE_TYPES.has(item.t) || (item.t === 'polygon' && item.pts[0].length === 3)
+
+/** style로 색을 바꿀 수 있는 타입 — 선·점·글자와 다각형·평면 (영역·적분 채움·막대·점열은 제외) */
 const STYLABLE: ReadonlySet<SceneItem['t']> = new Set([
   'curve',
   'implicit',
@@ -106,6 +126,8 @@ const STYLABLE: ReadonlySet<SceneItem['t']> = new Set([
   'segment',
   'line',
   'label',
+  'polygon',
+  ...SPACE_TYPES,
 ])
 
 /* ── 문자열 유틸 (괄호·대괄호 깊이와 "문자열"을 존중하는 스캐너) ─────────── */
@@ -428,9 +450,12 @@ export function parseGraphSource(src: string): Scene {
     title: multi ? sectionTitles[i] : undefined,
     view: { equal: false } as SectionView,
     items: [],
+    dim: 2,
     hoverHidden: false,
   }))
   let defaultView: SectionView = { equal: false }
+  /** 구역별 view angle의 행 번호 — 평면 구역에 쓰였으면 오류로 짚는다 */
+  const angleLines = new Map<number, number>()
   const animations: AnimateDef[] = []
   const pendingHides: PendingHide[] = []
   const pendingStyles: PendingStyle[] = []
@@ -475,20 +500,25 @@ export function parseGraphSource(src: string): Scene {
   const parseView = (rest: string, no: number): SectionView => {
     let s = rest
     const view: SectionView = { equal: false }
-    const grab = (axis: 'x' | 'y') => {
+    const grab = (axis: 'x' | 'y' | 'z' | 'angle') => {
       const re = new RegExp(`(?:^|\\s)${axis}\\s*\\[([^\\]]*)\\]`)
       const m = re.exec(s)
       if (!m) return
       const parts = topSplit(m[1], ',')
-      if (parts.length !== 2) fail(no, `view ${axis}는 ${axis}[최소, 최대] 형태입니다`)
+      if (parts.length !== 2)
+        fail(no, `view ${axis}는 ${axis}[${axis === 'angle' ? '방위각, 고도각' : '최소, 최대'}] 형태입니다`)
       const lo = constEval(parts[0], no)
       const hi = constEval(parts[1], no)
-      if (lo >= hi) fail(no, `view ${axis}: 최솟값이 최댓값보다 작아야 합니다`)
+      if (axis === 'angle') {
+        if (Math.abs(hi) > 90) fail(no, `view angle: 고도각은 -90 ~ 90도입니다`)
+      } else if (lo >= hi) fail(no, `view ${axis}: 최솟값이 최댓값보다 작아야 합니다`)
       view[axis] = [lo, hi]
       s = s.replace(m[0], ' ')
     }
     grab('x')
     grab('y')
+    grab('z')
+    grab('angle')
     if (/\bequal\b/.test(s)) {
       view.equal = true
       s = s.replace(/\bequal\b/, ' ')
@@ -666,6 +696,54 @@ export function parseGraphSource(src: string): Scene {
     return [scalarExpr(coords[0], no), scalarExpr(coords[1], no)]
   }
 
+  /** 순서쌍의 성분 수 — 순서쌍이 아니면 0 */
+  const tupleSize = (arg: string): number => {
+    const m = /^\((.*)\)$/.exec(arg)
+    return m ? topSplit(m[1], ',').length : 0
+  }
+  /** 성분이 정확히 size개인 순서쌍 */
+  const parseTupleOf = (size: 2 | 3, arg: string, what: string, no: number): Tuple => {
+    const m = /^\((.*)\)$/.exec(arg)
+    const parts = m ? topSplit(m[1], ',') : []
+    if (parts.length !== size)
+      fail(no, `${what}은(는) (${size === 3 ? 'x식, y식, z식' : 'x식, y식'}) ${size}성분이어야 합니다`)
+    return parts.map((part) => scalarExpr(part, no))
+  }
+
+  /**
+   * 기존 도구의 공간 표기 — 첫 순서쌍이 3성분이면(point는 인자가 3개면) 공간 아이템이 된다.
+   * 평면 표기에서는 전부 오류였던 형태라 기존 문장의 의미는 바뀌지 않는다.
+   */
+  const buildSpaceForm = (tool: string, args: string[], no: number, section: number, label?: string): boolean => {
+    const base = { hidden: newHidden(), line: no }
+    const xyz = (i: number, what: string) => parseTupleOf(3, args[i], what, no)
+    if (tool === 'point') {
+      if (args.length !== 3) return false
+      const p = args.map((arg) => scalarExpr(arg, no))
+      push(section, { ...base, t: 'point3', id: label ?? makeId('P', section), p })
+      return true
+    }
+    if (args.length !== 2 || tupleSize(args[0]) !== 3) return false
+    const id = () => label ?? makeId(tool, section)
+    switch (tool) {
+      case 'vector':
+      case 'segment':
+        push(section, { ...base, t: `${tool}3`, id: id(), a: xyz(0, '시점'), b: xyz(1, '종점') })
+        return true
+      case 'line':
+        push(section, { ...base, t: 'line3', id: id(), p: xyz(0, '지나는 점'), d: xyz(1, '방향') })
+        return true
+      case 'label': {
+        const m = /^"(.*)"$/.exec(args[1])
+        if (!m) fail(no, `label 텍스트는 "큰따옴표"로 감쌉니다`)
+        push(section, { ...base, t: 'label3', id: id(), p: xyz(0, '위치'), text: m![1] })
+        return true
+      }
+      default:
+        return false
+    }
+  }
+
   const parseBracket = (arg: string, what: string, no: number): [EvalFn, EvalFn] => {
     const m = /^\[(.*)\]$/.exec(arg)
     if (!m) fail(no, `${what}은(는) [시작, 끝] 형태입니다`)
@@ -681,6 +759,7 @@ export function parseGraphSource(src: string): Scene {
   const buildTool = (tool: string, args: string[], no: number, section: number, label?: string) => {
     const hidden = newHidden()
     const base = { hidden, line: no }
+    if (buildSpaceForm(tool, args, no, section, label)) return
     switch (tool) {
       case 'tangent': {
         arity(tool, args, '함수, 접점x', args.length === 2, no)
@@ -817,6 +896,28 @@ export function parseGraphSource(src: string): Scene {
         push(section, { ...base, t: 'label', id: label ?? makeId('label', section), px, py, text: m![1] })
         return
       }
+      case 'plane': {
+        arity(tool, args, '(지나는 점), (법선)', args.length === 2, no)
+        push(section, {
+          ...base,
+          t: 'plane',
+          id: label ?? makeId('plane', section),
+          p: parseTupleOf(3, args[0], '지나는 점', no),
+          n: parseTupleOf(3, args[1], '법선', no),
+        })
+        return
+      }
+      case 'polygon': {
+        arity(tool, args, '점, 점, 점[, 점…]', args.length >= 3, no)
+        const size = tupleSize(args[0]) === 3 ? 3 : 2
+        push(section, {
+          ...base,
+          t: 'polygon',
+          id: label ?? makeId('polygon', section),
+          pts: args.map((arg) => parseTupleOf(size, arg, '꼭짓점', no)),
+        })
+        return
+      }
       case 'value': {
         arity(tool, args, '"이름", 식', args.length === 2, no)
         const m = /^"(.+)"$/.exec(args[0])
@@ -860,6 +961,7 @@ export function parseGraphSource(src: string): Scene {
               const v = parseView(rest, l.no)
               if (l.section < 0) defaultView = v
               else sections[l.section].view = v
+              if (v.angle) angleLines.set(l.section, l.no)
               return
             }
             case 'animate':
@@ -1074,6 +1176,22 @@ export function parseGraphSource(src: string): Scene {
     })
   }
 
+  // 구역의 차원 — 3성분 문장이나 그 구역의 view z가 정하고, 평면 문장과 섞을 수 없다.
+  // 공통 영역의 view z·angle은 공간 구역의 기본값일 뿐 차원을 정하지 않는다
+  for (const [i, sec] of sections.entries()) {
+    if (sec.items.some(isSpaceItem) || sec.view.z) sec.dim = 3
+    if (sec.dim === 2) {
+      if (sec.view.angle)
+        errors.push(`${angleLines.get(i)}행: view angle은 공간(3성분) 문장이 있는 구역에서만 씁니다`)
+      continue
+    }
+    const flat = sec.items.find((item) => !isSpaceItem(item) && item.t !== 'value')
+    if (flat)
+      errors.push(
+        `${flat.line}행: 공간(3성분) 구역에는 평면 문장을 함께 쓸 수 없습니다 — ---로 구역을 나누세요`,
+      )
+  }
+
   // 구역별 곡선 색 배정 — 선언(행) 순서
   for (const sec of sections) {
     sec.items.sort((a, b) => a.line - b.line)
@@ -1092,6 +1210,11 @@ export function parseGraphSource(src: string): Scene {
     if (!sec.view.x) sec.view = { ...defaultView, ...sec.view, x: sec.view.x ?? defaultView.x }
     if (!sec.view.y && defaultView.y) sec.view = { ...sec.view, y: defaultView.y }
     if (defaultView.equal) sec.view = { ...sec.view, equal: true }
+    sec.view = {
+      ...sec.view,
+      z: sec.view.z ?? defaultView.z,
+      angle: sec.view.angle ?? defaultView.angle,
+    }
   }
 
   // hide/show 적용 (행 순서)

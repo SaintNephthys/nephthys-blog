@@ -22,6 +22,7 @@ const { parseGraphSource, localKey } = await load('scene/index.ts')
 const { findRoots, integrate } = await load('plot/numeric.ts')
 const { sampleCurve } = await load('plot/sample.ts')
 const { marchingSquares } = await load('plot/marching.ts')
+const space = await load('plot/space.ts')
 
 const near = (actual, expected, eps = 1e-6) =>
   assert.ok(Math.abs(actual - expected) <= eps, `${actual} ≈ ${expected}`)
@@ -215,4 +216,131 @@ test('색: style이 대상 아이템에만 적용된다', () => {
   assert.throws(() => parseGraphSource('R: y < x\nstyle R: red'), /2행.*색을 지정할 수 없습니다/)
   assert.throws(() => parseGraphSource('y = x\nstyle y red'), /2행.*형태입니다/)
   assert.throws(() => parseGraphSource('style y: red\n---\ny = x'), /1행.*구역/)
+})
+
+test('공간: 3성분 표기가 공간 구역이 된다', () => {
+  const src = `k = 2 : [0, 5]
+a: vector((0,0,0), (1,k,3))
+segment((0,0,0), (1,1,1))
+line((0,0,0), (1,0,0))
+point(1, k, 3)
+label((1,1,1), "p")
+E: plane((1,1,1), (1,1,1))
+polygon((0,0,0), (1,0,0), (0,1,0))
+value("v", k)
+style a E: red
+hide E
+view z[0, 4] angle[70, 15]`
+  const { sections } = parseGraphSource(src)
+  const [sec] = sections
+  assert.equal(sec.dim, 3)
+  assert.deepEqual(
+    sec.items.map((it) => `${it.t}:${it.id}`),
+    ['vector3:a', 'segment3:segment', 'line3:line', 'point3:P', 'label3:label', 'plane:E', 'polygon:polygon', 'value:value'],
+  )
+  assert.deepEqual(sec.items[0].b.map((f) => f({ k: 4 })), [1, 4, 3])
+  assert.equal(sec.items[5].color, 'red')
+  assert.deepEqual([sec.view.z, sec.view.angle], [[0, 4], [70, 15]])
+})
+
+test('공간: 평면 표기는 그대로이고, 섞으면 오류다', () => {
+  const flat = parseGraphSource('vector((0,0),(1,2))\npoint(1, 2)\npolygon((0,0),(1,0),(0,1))\nline((0,1), 2)').sections[0]
+  assert.equal(flat.dim, 2)
+  assert.deepEqual(flat.items.map((it) => it.t), ['vector', 'point', 'polygon', 'line'])
+  assert.throws(() => parseGraphSource('vector((0,0,0),(1,1,1))\ny = x'), /2행.*---로 구역/)
+  assert.throws(() => parseGraphSource('point(1,2,3)\npolygon((0,0),(1,0),(0,1))'), /2행.*---로 구역/)
+  assert.throws(() => parseGraphSource('vector((0,0,0),(1,1))'), /1행.*3성분/)
+  assert.throws(() => parseGraphSource('polygon((0,0,0),(1,1,0),(1,1))'), /1행.*3성분/)
+  assert.throws(() => parseGraphSource('y = x\nview angle[10, 20]'), /2행.*angle/)
+  assert.throws(() => parseGraphSource('point(1,2,3)\nview angle[10, 120]'), /2행.*고도각/)
+  // 공통 영역의 view z는 평면 구역을 공간으로 바꾸지 않는다
+  const { sections } = parseGraphSource('view x[0, 3] z[0, 9]\n---\ny = x\n---\npoint(1,2,3)')
+  assert.deepEqual(sections.map((s) => s.dim), [2, 3])
+  assert.deepEqual(sections[1].view.z, [0, 9])
+})
+
+test('공간: plane·polygon은 예약어가 아니다 (기존 게시물 호환)', () => {
+  near(parse('plane = 2\npolygon(x) = x + plane\ny = polygon(x)').items[1].evalAt({ plane: 2, x: 3 }), 5)
+})
+
+test('공간: 카메라는 오른손 직교 좌표계다', () => {
+  for (const [az, el] of [[35, 22], [0, 0], [200, -60], [90, 90]]) {
+    const { right, up, eye } = space.camera(az, el)
+    for (const v of [right, up, eye]) near(space.norm(v), 1)
+    space.cross(right, up).forEach((v, k) => near(v, eye[k]))
+  }
+  // 고도각이 양수면 위에서 내려다보고, z축은 화면 위쪽을 향한다
+  const { up, eye } = space.camera(35, 22)
+  assert.ok(eye[2] > 0 && up[2] > 0)
+})
+
+test('공간: 평면과 직선을 표시 상자로 자른다', () => {
+  const box = [[0, 0, 0], [4, 4, 4]]
+  const hexagon = space.planeInBox([2, 2, 2], [1, 1, 1], box)
+  assert.equal(hexagon.length, 6)
+  for (const p of hexagon) {
+    near(p[0] + p[1] + p[2], 6)
+    assert.ok(p.every((v) => v > -1e-6 && v < 4 + 1e-6))
+  }
+  assert.equal(space.planeInBox([1, 1, 1], [0, 0, -5], box).length, 4)
+  assert.equal(space.planeInBox([1, 0, 0], [1e-3, 0, 0], box).length, 4)
+  assert.deepEqual(space.planeInBox([9, 9, 9], [1, 1, 1], box), [])
+  assert.deepEqual(space.planeInBox([1, 1, 1], [0, 0, 0], box), [])
+  const [a, b] = space.lineInBox([1, 1, 0], [0, 0, 2], box)
+  assert.deepEqual([a, b], [[1, 1, 0], [1, 1, 4]])
+  assert.equal(space.lineInBox([9, 1, 0], [0, 0, 1], box), null)
+  assert.equal(space.lineInBox([1, 1, 1], [0, 0, 0], box), null)
+})
+
+test('공간: 무작위로 관통하는 면·선도 가까운 것이 나중에 그려진다', () => {
+  let seed = 7
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 8 - 4
+  const point = () => [rnd(), rnd(), rnd()]
+  const box = [[-4, -4, -4], [4, 4, 4]]
+  let faceChecks = 0
+  let lineChecks = 0
+  for (let round = 0; round < 40; round += 1) {
+    const prims = [
+      ...[0, 1, 2, 3].map((i) => ({ key: `f${i}`, face: true, cls: '', pts: i < 2 ? space.planeInBox(point(), point(), box) : [point(), point(), point()] })),
+      ...[0, 1, 2, 3].map((i) => ({ key: `s${i}`, face: false, cls: '', pts: [point(), point()] })),
+    ].filter((p) => p.pts.length)
+    const { right, up, eye } = space.camera(rnd() * 45, rnd() * 20)
+    const order = space.backToFront(space.buildBsp(prims, 1e-6), eye)
+    assert.equal(new Set(order.map((p) => p.key)).size, order.length, '조각 key는 유일해야 한다')
+    const flat = order.map((p) => p.pts.map((q) => [space.dot(q, right), space.dot(q, up), space.dot(q, eye)]))
+    /** 화면 위치 (x, y)에서 면의 깊이 — 면 밖이거나 테두리에 가까우면 null */
+    const depthAt = (pts, x, y) => {
+      const side = pts.map((p, i) => {
+        const q = pts[(i + 1) % pts.length]
+        return ((q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])) / (Math.hypot(q[0] - p[0], q[1] - p[1]) || 1)
+      })
+      if (!(side.every((s) => s > 0.01) || side.every((s) => s < -0.01))) return null
+      const n = [0, 0, 0]
+      for (let i = 1; i < pts.length - 1; i += 1) {
+        const c = space.cross(space.sub(pts[i], pts[0]), space.sub(pts[i + 1], pts[0]))
+        c.forEach((v, k) => (n[k] += v))
+      }
+      return Math.abs(n[2]) < 1e-3 ? null : pts[0][2] - (n[0] * (x - pts[0][0]) + n[1] * (y - pts[0][1])) / n[2]
+    }
+    for (let trial = 0; trial < 60; trial += 1) {
+      const [x, y] = [rnd(), rnd()]
+      const depths = flat.flatMap((pts, i) => (order[i].face ? [depthAt(pts, x, y)] : [])).filter((d) => d !== null)
+      for (let i = 1; i < depths.length; i += 1) {
+        assert.ok(depths[i] >= depths[i - 1] - 1e-3, `면 순서 ${depths}`)
+        faceChecks += 1
+      }
+    }
+    // 선분의 한 점을 지나는 시선에서, 그 점보다 가까운 면은 뒤에 그려져야 한다
+    flat.forEach(([a, b], i) => {
+      if (order[i].face) return
+      const m = a.map((v, k) => v * 0.37 + b[k] * 0.63)
+      flat.forEach((pts, j) => {
+        const d = order[j].face ? depthAt(pts, m[0], m[1]) : null
+        if (d === null || Math.abs(d - m[2]) < 1e-2) return
+        assert.ok(d > m[2] === j > i, '선과 면의 순서')
+        lineChecks += 1
+      })
+    })
+  }
+  assert.ok(faceChecks > 500 && lineChecks > 200, `충분히 검사했는지: ${faceChecks}, ${lineChecks}`)
 })

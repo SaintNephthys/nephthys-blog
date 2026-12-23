@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { parseGraphSource, type SceneSection } from '../../../lib/scene'
-import { PLOT_HEIGHT, SUB_PLOT_HEIGHT } from './constants'
+import { PLOT_HEIGHT, SPACE_HEIGHT, SUB_PLOT_HEIGHT, SUB_SPACE_HEIGHT } from './constants'
 import ParamControls from './ParamControls'
 import SectionPlot from './SectionPlot'
+import SectionSpace from './SectionSpace'
 
 /**
  * 게시물 본문의 그래프 노드(<pre data-graph> → 공개 HTML의 .graph-embed)가 렌더되는 인터랙티브 그래프 컨테이너.
@@ -28,6 +29,23 @@ function sectionTitle(section: SceneSection): string {
     if (item.t === 'implicit' && item.source) return item.source
   }
   return 'GRAPH'
+}
+
+/** 구역의 차원에 맞는 렌더러 */
+function SectionView({
+  section,
+  values,
+  multi,
+}: {
+  section: SceneSection
+  values: Record<string, number>
+  multi: boolean
+}) {
+  return section.dim === 3 ? (
+    <SectionSpace section={section} values={values} height={multi ? SUB_SPACE_HEIGHT : SPACE_HEIGHT} />
+  ) : (
+    <SectionPlot section={section} values={values} height={multi ? SUB_PLOT_HEIGHT : PLOT_HEIGHT} />
+  )
 }
 
 function FunctionGraph({ spec }: FunctionGraphProps) {
@@ -140,11 +158,11 @@ function FunctionGraph({ spec }: FunctionGraphProps) {
           scene.sections.map((sec, i) => (
             <div className="fngraph__cell" key={i}>
               <div className="fngraph__title fngraph__title--sub">{sectionTitle(sec)}</div>
-              <SectionPlot section={sec} values={values} height={SUB_PLOT_HEIGHT} />
+              <SectionView section={sec} values={values} multi />
             </div>
           ))
         ) : (
-          <SectionPlot section={scene.sections[0]} values={values} height={PLOT_HEIGHT} />
+          <SectionView section={scene.sections[0]} values={values} multi={false} />
         )}
       </div>
       <ParamControls

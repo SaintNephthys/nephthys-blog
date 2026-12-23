@@ -29,7 +29,11 @@ export interface AnimateDef {
 export interface SectionView {
   x?: [number, number]
   y?: [number, number]
-  /** 종횡비 등화 — px-per-unit을 축 간 동일하게 (원이 원으로 보이게) */
+  /** 공간 구역의 z 범위 */
+  z?: [number, number]
+  /** 공간 구역의 시작 시점 [방위각, 고도각] (도) */
+  angle?: [number, number]
+  /** 종횡비 등화 — px-per-unit을 축 간 동일하게 (원이 원으로 보이게). 공간 구역은 항상 등화 */
   equal: boolean
 }
 
@@ -204,6 +208,46 @@ export interface ValueItem extends ItemBase {
   value: EvalFn
 }
 
+/** 좌표 식 묶음 — 성분 2개면 평면, 3개면 공간 */
+export type Tuple = EvalFn[]
+
+/** 다각형 채움 — 평면·공간 공용 (공간에서는 한 평면 위의 볼록 다각형) */
+export interface PolygonItem extends ItemBase {
+  t: 'polygon'
+  pts: Tuple[]
+}
+
+export interface Segment3Item extends ItemBase {
+  t: 'vector3' | 'segment3'
+  a: Tuple
+  b: Tuple
+}
+
+/** 점 p를 지나고 방향이 d인 공간 직선 — 표시 상자까지 연장 */
+export interface Line3Item extends ItemBase {
+  t: 'line3'
+  p: Tuple
+  d: Tuple
+}
+
+/** 점 p를 지나고 법선이 n인 평면 — 표시 상자로 잘라 그린다 */
+export interface PlaneItem extends ItemBase {
+  t: 'plane'
+  p: Tuple
+  n: Tuple
+}
+
+export interface Point3Item extends ItemBase {
+  t: 'point3'
+  p: Tuple
+}
+
+export interface Label3Item extends ItemBase {
+  t: 'label3'
+  p: Tuple
+  text: string
+}
+
 export type SceneItem =
   | CurveItem
   | ImplicitItem
@@ -223,11 +267,19 @@ export type SceneItem =
   | LineItem
   | LabelItem
   | ValueItem
+  | PolygonItem
+  | Segment3Item
+  | Line3Item
+  | PlaneItem
+  | Point3Item
+  | Label3Item
 
 export interface SceneSection {
   title?: string
   view: SectionView
   items: SceneItem[]
+  /** 3이면 공간 구역 — 3성분 문장이나 view z가 정한다 */
+  dim: 2 | 3
   /** `hide hover` — 구역의 호버 크로스헤어·readout 전체 비활성 */
   hoverHidden: boolean
 }

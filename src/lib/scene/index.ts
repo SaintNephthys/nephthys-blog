@@ -25,5 +25,6 @@ export type {
   SegmentItem,
   SeqItem,
   StyleColor,
+  Tuple,
   ValueItem,
 } from './types'

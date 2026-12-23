@@ -74,9 +74,30 @@ function GraphGuide() {
             [c('segment'), c('segment((x1, y1), (x2, y2))'), '점선 선분'],
             [c('line'), c('line((x, y), 기울기)'), '점선 직선(표시 범위 전체) — 점근선 용도'],
             [c('label'), c('label((x, y), "텍스트")'), '텍스트 주석'],
+            [c('polygon'), c('polygon((x, y), (x, y), (x, y), …)'), '반투명 다각형 — 꼭짓점 3개 이상'],
             [c('value'), c('value("이름", 식)'), "계산값 표시 — 그래프 아래에 '이름 = 값' (내적·행렬식·거리 등)"],
           ]}
         />
+      </Panel>
+
+      <Panel title="공간(3차원) — 좌표를 3개 쓰면 공간 구역이 된다">
+        <Table
+          head={['문장', '형태', '표시 내용']}
+          rows={[
+            ['벡터·선분', c('vector((x, y, z), (x, y, z))'), <>화살표 / {c('segment')}는 점선</>],
+            ['점', c('point(x식, y식, z식)'), '링 마커 + 좌표 readout'],
+            ['직선', c('line((지나는 점), (방향))'), '표시 범위 끝까지 연장'],
+            ['평면', c('plane((지나는 점), (법선))'), <>표시 범위로 자른 반투명 면. x + y + z = 3은 {c('plane((1, 1, 1), (1, 1, 1))')}</>],
+            ['다각형', c('polygon((x, y, z), …)'), '한 평면 위의 볼록 다각형'],
+            ['텍스트', c('label((x, y, z), "텍스트")'), '항상 앞에 표시'],
+            ['좌표계', c('view x[a, b] y[c, d] z[e, f] angle[방위각, 고도각]'), '생략 시 각 축 [-5, 5], 각도 [35, 22]. 세 축은 항상 같은 비율'],
+          ]}
+        />
+        <p className="graph-guide__note">
+          끌거나 방향키로 회전하고, 더블클릭하면 처음 각도로 돌아간다. 한 구역에 평면 문장(곡선·2개짜리
+          좌표)과 섞을 수 없으며 {c('---')}로 구역을 나누면 함께 쓸 수 있다. {c('value')}·{c('style')}·
+          {c('animate')}·{c('hide')}는 그대로 쓴다.
+        </p>
       </Panel>
 
       <Panel title="지시문">
@@ -87,7 +108,7 @@ function GraphGuide() {
             [c('---'), c('--- 제목?'), '구역 분할(1~4개 — 2개 2×1, 3~4개 2×2). 첫 --- 이전은 공통 영역: param·상수·헬퍼·view·animate만'],
             [c('animate'), c('animate 이름: a -> b, 초s?, loop|once?'), 'param 자동 재생(기본 4s·loop). ▶/■ 토글 — 기본 정지'],
             [c('hide / show'), c('hide 아이템[.슬롯] / hide hover'), '표시 끄기/켜기. 슬롯 예: f.hover, integral.value, riemann.bars'],
-            [c('style'), c('style 이름 [이름…]: 색'), '선·점·글자의 색 — blue red green purple black gray. 구역 안에 씀'],
+            [c('style'), c('style 이름 [이름…]: 색'), '선·점·글자·다각형·평면의 색 — blue red green purple black gray. 구역 안에 씀'],
           ]}
         />
         <p className="graph-guide__note">

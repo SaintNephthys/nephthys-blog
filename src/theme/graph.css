@@ -233,6 +233,37 @@
   stroke-opacity: 0.7;
 }
 
+/* 다각형·평면 — 뒤의 도형이 비쳐 보이는 반투명 채움 + 테두리 */
+.fngraph__poly {
+  fill: var(--fngraph-tint, var(--accent));
+  fill-opacity: 0.18;
+  stroke: var(--fngraph-tint, var(--accent));
+  stroke-opacity: 0.5;
+}
+
+/* 공간 구역 — 끌어서 회전 */
+.fngraph__svg--space {
+  cursor: grab;
+  user-select: none;
+}
+
+.fngraph__svg--space:active {
+  cursor: grabbing;
+}
+
+.fngraph__svg--space:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.fngraph__axis {
+  stroke: var(--text-faint);
+}
+
+.fngraph__axishead {
+  fill: var(--text-faint);
+}
+
 .fngraph__readout--integral {
   color: var(--text);
 }

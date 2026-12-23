@@ -574,6 +574,16 @@ function build(
           prep.texts.push({ key: item.id, x: sx(lx), y: sy(ly), text: item.text, tint })
         break
       }
+      case 'polygon': {
+        const pts = item.pts.map((p) => p.map((f) => f(values)))
+        if (isShown(item, 'area') && pts.flat().every(Number.isFinite))
+          prep.fills.push({
+            key: item.id,
+            d: `M${pts.map(([x, y]) => `${sx(x)},${sy(y)}`).join('L')}Z`,
+            cls: `fngraph__poly${tint}`,
+          })
+        break
+      }
       case 'value': {
         if (isShown(item, 'value'))
           prep.readouts.push({ key: item.id, text: `${item.text} = ${fmt(item.value(values))}` })
