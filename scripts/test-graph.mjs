@@ -344,3 +344,17 @@ test('공간: 무작위로 관통하는 면·선도 가까운 것이 나중에 �
   }
   assert.ok(faceChecks > 500 && lineChecks > 200, `충분히 검사했는지: ${faceChecks}, ${lineChecks}`)
 })
+
+test('작성 창 프리셋: 모두 파싱되고 슬라이더가 있다', async () => {
+  const { PRESET_TOPICS } = await load('../components/editor/graphPresets.ts')
+  const presets = PRESET_TOPICS.flatMap((topic) => topic.items)
+  assert.ok(presets.length > 0)
+  assert.equal(new Set(presets.map((p) => p.key)).size, presets.length)
+  assert.equal(new Set(presets.map((p) => p.spec)).size, presets.length)
+  for (const { name, spec } of presets) {
+    assert.equal(spec, spec.trim(), name)
+    let scene
+    assert.doesNotThrow(() => (scene = parseGraphSource(spec)), name)
+    assert.ok(scene.params.length > 0, `${name}: 슬라이더가 없다`)
+  }
+})

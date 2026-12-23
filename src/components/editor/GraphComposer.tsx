@@ -1,6 +1,7 @@
 import { useDeferredValue, useState } from 'react'
 import { createPortal } from 'react-dom'
 import FunctionGraph from '../post/graph/FunctionGraph'
+import { PRESET_TOPICS } from './graphPresets'
 import { useBackdropClose } from './useBackdropClose'
 
 /**
@@ -26,6 +27,8 @@ interface StmtDef {
   needsFn?: string
   /** 버퍼에 이 param 선언이 없으면 함께 추가 — [이름, 선언 줄] */
   needsParam?: [string, string]
+  /** 완성된 그래프(graphPresets.ts) — 문장이 아니라 버퍼 전체를 채운다 */
+  preset?: boolean
 }
 
 interface GroupDef {
@@ -171,138 +174,15 @@ const GROUPS: GroupDef[] = [
       { key: 'section', name: '구역 분할', desc: '--- 제목 (1~4개, 2×1/2×2 배치)', lines: ['--- 제목'] },
     ],
   },
-  {
-    key: 'preset',
-    name: '프리셋',
-    items: [
-      {
-        key: 'p-tangent',
-        name: '접선과 도함수',
-        desc: '미분 수업 데모 — f·f′·접선',
-        lines: ['f(x) = x^3 - 3x', "f'", 'tangent(f, t)', 'view x[-3, 3] y[-5, 5]', 't = 1 : [-2.5, 2.5]'],
-      },
-      {
-        key: 'p-riemann',
-        name: '리만합 → 정적분',
-        desc: 'n을 키우면 ∫ 값에 수렴',
-        lines: [
-          'f(x) = x^2',
-          'riemann(f, [0, 2], n, mid)',
-          'integral(f, [0, 2])',
-          'hide integral.area',
-          'view x[-0.5, 2.5] y[-0.5, 4.5]',
-          'n = 4 : [1, 100, 1]',
-        ],
-      },
-      {
-        key: 'p-circle',
-        name: '원과 직선의 위치 관계',
-        desc: '음함수 원 + 직선 + 교점',
-        lines: [
-          'view x[-4, 4] y[-4, 4] equal',
-          'C: x^2 + y^2 = r^2',
-          'l: y = x + k',
-          'intersect(C, l)',
-          'r = 2 : [0.5, 3]',
-          'k = 1 : [-4, 4]',
-        ],
-      },
-      {
-        key: 'p-unit',
-        name: '단위원과 sin·cos',
-        desc: '3구역 동기화 + 애니메이션',
-        lines: [
-          't = 45 : [0, 360, 1]',
-          'animate t: 0 -> 360, 8s, loop',
-          '--- 단위원 (θ = t°)',
-          'view x[-1.3, 1.3] y[-1.3, 1.3] equal',
-          'C: x^2 + y^2 = 1',
-          'vector((0, 0), (cos(t*pi/180), sin(t*pi/180)))',
-          'segment((cos(t*pi/180), sin(t*pi/180)), (cos(t*pi/180), 0))',
-          'segment((cos(t*pi/180), sin(t*pi/180)), (0, sin(t*pi/180)))',
-          '--- sin(x°)',
-          'view x[0, 360] y[-1.2, 1.2]',
-          'f(x) = sin(x*pi/180)',
-          'point(f, t)',
-          '--- cos(x°)',
-          'view x[0, 360] y[-1.2, 1.2]',
-          'g(x) = cos(x*pi/180)',
-          'point(g, t)',
-        ],
-      },
-      {
-        key: 'p-vector',
-        name: '벡터의 합과 내적',
-        desc: '색으로 구분한 벡터 + 내적·크기 값',
-        lines: [
-          'view x[-3, 7] y[-1, 5] equal',
-          'a: vector((0, 0), (3, 1))',
-          'b: vector((0, 0), (p, q))',
-          'c: vector((0, 0), (3 + p, 1 + q))',
-          'segment((3, 1), (3 + p, 1 + q))',
-          'segment((p, q), (3 + p, 1 + q))',
-          'style a: blue',
-          'style b: red',
-          'style c: purple',
-          'value("a·b", 3p + q)',
-          'value("|a+b|", sqrt((3 + p)^2 + (1 + q)^2))',
-          'p = 1 : [-2, 3, 0.1]',
-          'q = 3 : [0, 3, 0.1]',
-        ],
-      },
-      {
-        key: 'p-cross',
-        name: '벡터의 외적',
-        desc: '3차원 — 평행사변형의 넓이와 수직 벡터',
-        lines: [
-          'view x[-2, 3] y[-1, 4] z[-1, 5]',
-          'a: vector((0, 0, 0), (2, 0, 0))',
-          'b: vector((0, 0, 0), (2cos(t*pi/180), 2sin(t*pi/180), 0))',
-          'c: vector((0, 0, 0), (0, 0, 4sin(t*pi/180)))',
-          'polygon((0, 0, 0), (2, 0, 0), (2 + 2cos(t*pi/180), 2sin(t*pi/180), 0), (2cos(t*pi/180), 2sin(t*pi/180), 0))',
-          'label((0, 0, 4sin(t*pi/180)), "a×b")',
-          'style a: blue',
-          'style b: red',
-          'style c: purple',
-          'value("|a×b|", 4sin(t*pi/180))',
-          't = 60 : [10, 170, 1]',
-        ],
-      },
-      {
-        key: 'p-plane',
-        name: '점과 평면의 거리',
-        desc: '3차원 — x + y + z = 3과 수선의 발',
-        lines: [
-          'view x[-1, 5] y[-1, 5] z[-1, 5] angle[70, 15]',
-          'E: plane((1, 1, 1), (1, 1, 1))',
-          'P: point(3, 3, k)',
-          'H: point(3 - (3 + k)/3, 3 - (3 + k)/3, k - (3 + k)/3)',
-          'd: segment((3, 3, k), (3 - (3 + k)/3, 3 - (3 + k)/3, k - (3 + k)/3))',
-          'style d: red',
-          'value("거리", abs(3 + 3 + k - 3)/sqrt(3))',
-          'k = 3 : [0, 5, 0.1]',
-        ],
-      },
-      {
-        key: 'p-field',
-        name: '방향장과 해곡선',
-        desc: 'ODE 데모 — 기울기장 위 해',
-        lines: ["y' = x - y", 'f(x) = x - 1 + c*exp(-x)', 'view x[-4, 4] y[-4, 4]', 'c = 1 : [-3, 3]'],
-      },
-      {
-        key: 'p-taylor',
-        name: '테일러 부분합',
-        desc: 'sum()으로 sin의 급수 근사',
-        lines: [
-          'f(x) = sin(x)',
-          'g(x) = sum(k, 0, n, (-1)^k * x^(2k+1) / fact(2k+1))',
-          'view x[-2pi, 2pi] y[-2, 2]',
-          'n = 1 : [0, 8, 1]',
-        ],
-      },
-    ],
-  },
+  ...PRESET_TOPICS.map((topic) => ({
+    key: `preset-${topic.key}`,
+    name: `프리셋 · ${topic.name}`,
+    items: topic.items.map(({ spec, ...rest }) => ({ ...rest, lines: spec.split('\n'), preset: true })),
+  })),
 ]
+
+/** 손대지 않은 프리셋인지 — 다른 프리셋을 고르면 덧붙이지 않고 바꿔 넣어도 잃는 내용이 없다 */
+const PRESET_SPECS = new Set(PRESET_TOPICS.flatMap((t) => t.items.map((p) => p.spec)))
 
 interface GraphComposerProps {
   /** 기존 그래프 편집 시 현재 DSL — 없으면 새 그래프 삽입 */
@@ -324,6 +204,7 @@ function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
 
   const addStmt = (item: StmtDef) => {
     setBuffer((prev) => {
+      if (item.preset && PRESET_SPECS.has(prev.trim())) return item.lines.join('\n')
       const pre: string[] = []
       // 자기 일관: 참조하는 선언이 버퍼에 없으면 함께 추가
       if (item.needsFn && !/^f\s*\(\s*x\s*\)\s*=/m.test(prev)) pre.push(item.needsFn)
