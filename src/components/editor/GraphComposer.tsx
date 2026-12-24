@@ -1,6 +1,7 @@
 import { useDeferredValue, useState } from 'react'
 import { createPortal } from 'react-dom'
 import FunctionGraph from '../post/graph/FunctionGraph'
+import GraphAgentChat from './GraphAgentChat'
 import { PRESET_TOPICS } from './graphPresets'
 import { useBackdropClose } from './useBackdropClose'
 
@@ -9,6 +10,7 @@ import { useBackdropClose } from './useBackdropClose'
  * DSL(수학 문장) 개정에 맞춰 속성 조합 폼이 아니라 **문장 템플릿 팔레트**다:
  * 항목을 클릭하면 편집 버퍼에 문장이 추가되고, 버퍼는 직접 편집할 수 있으며
  * 아래 미리보기가 게시물과 같은 FunctionGraph로 즉시 그려진다.
+ * 제목 줄의 'AI 채팅' 토글은 오른쪽에 채팅 열(GraphAgentChat)을 펼친다 — 로컬 에이전트가 버퍼를 대신 작성한다.
  * 적용 시 DSL 텍스트를 넘기고, 에디터가 그래프 노드(<pre data-graph>)로 삽입·갱신한다.
  *
  * 자기 일관 원칙(구 카탈로그에서 계승): 항목 하나만 넣어도 파싱 가능한 문장이
@@ -184,6 +186,16 @@ const GROUPS: GroupDef[] = [
 /** 손대지 않은 프리셋인지 — 다른 프리셋을 고르면 덧붙이지 않고 바꿔 넣어도 잃는 내용이 없다 */
 const PRESET_SPECS = new Set(PRESET_TOPICS.flatMap((t) => t.items.map((p) => p.spec)))
 
+const CHAT_OPEN_KEY = 'nephthys-graph-chat-open'
+
+function storedChatOpen(): boolean {
+  try {
+    return localStorage.getItem(CHAT_OPEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 interface GraphComposerProps {
   /** 기존 그래프 편집 시 현재 DSL — 없으면 새 그래프 삽입 */
   initialSpec?: string
@@ -195,6 +207,9 @@ function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
   const [groupKey, setGroupKey] = useState(GROUPS[0].key)
   const [buffer, setBuffer] = useState(initialSpec ?? '')
   const [alertOpen, setAlertOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(storedChatOpen)
+  // 처음 펼칠 때 마운트(그때 연결 확인)하고, 접어도 대화와 진행 중인 요청은 유지한다
+  const [chatMounted, setChatMounted] = useState(chatOpen)
   // 타이핑 중 매 키 입력마다 그래프를 다시 그리지 않도록 미리보기는 지연 값으로
   const preview = useDeferredValue(buffer.trim())
   const editing = initialSpec !== undefined
@@ -215,6 +230,17 @@ function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
     })
   }
 
+  const toggleChat = () => {
+    const next = !chatOpen
+    setChatOpen(next)
+    if (next) setChatMounted(true)
+    try {
+      localStorage.setItem(CHAT_OPEN_KEY, next ? '1' : '0')
+    } catch {
+      /* 저장소를 쓸 수 없으면 이번 창에서만 기억한다 */
+    }
+  }
+
   const apply = () => {
     if (!buffer.trim()) {
       setAlertOpen(true)
@@ -229,16 +255,26 @@ function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
   return createPortal(
     <div className="graphdlg-backdrop" {...backdrop}>
       <div
-        className="graphdlg"
+        className={chatOpen ? 'graphdlg graphdlg--chat' : 'graphdlg'}
         role="dialog"
         aria-label={editing ? '그래프 편집' : '그래프 삽입'}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="graphdlg__title">
           {editing ? '그래프 편집' : '그래프 삽입'}
-          <button type="button" className="graphdlg__close" onClick={onClose} aria-label="닫기">
-            ✕
-          </button>
+          <div className="graphdlg__title-actions">
+            <button
+              type="button"
+              className={chatOpen ? 'btn graphdlg__toggle graphdlg__toggle--on' : 'btn graphdlg__toggle'}
+              aria-expanded={chatOpen}
+              onClick={toggleChat}
+            >
+              AI 채팅
+            </button>
+            <button type="button" className="graphdlg__close" onClick={onClose} aria-label="닫기">
+              ✕
+            </button>
+          </div>
         </div>
         <div className="graphdlg__cols">
           <section className="graphdlg__col">
@@ -271,7 +307,7 @@ function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
               </button>
             ))}
           </section>
-          <section className="graphdlg__col">
+          <section className="graphdlg__col graphdlg__col--dsl">
             <h4>DSL — 직접 편집 가능</h4>
             <textarea
               className="graphdlg__preview"
@@ -293,6 +329,7 @@ function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
               )}
             </div>
           </section>
+          {chatMounted && <GraphAgentChat hidden={!chatOpen} spec={buffer} onSpec={setBuffer} />}
         </div>
         <div className="graphdlg__footer">
           <button type="button" className="btn" onClick={onClose}>
