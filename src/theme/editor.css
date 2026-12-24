@@ -1044,3 +1044,24 @@
     grid-column: auto;
   }
 }
+
+/* Tokuri 장면 (tokuriNode) — 그림은 공개 페이지와 같고, 이름표는 에디터에서만 보인다 */
+.rtokuri {
+  margin: 0 0 1rem;
+  border-radius: var(--radius-s);
+}
+
+.rtokuri.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.rtokuri tokuri-scene {
+  margin: 0;
+}
+
+.rtokuri__caption {
+  padding: 0.35rem 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}

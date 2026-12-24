@@ -1382,6 +1382,11 @@ a.meta-item--link:hover {
   margin: 0.25rem 0;
 }
 
+/* Tokuri 장면 — display는 tokuri build가 태그에 적는다 */
+.post-content tokuri-scene {
+  margin: 0 0 1.25rem;
+}
+
 /* 표 — 좁은 화면에서 래퍼 안에서만 가로 스크롤 */
 .post-content .table-wrap {
   margin: 0 0 1.25rem;
