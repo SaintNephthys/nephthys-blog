@@ -30,6 +30,7 @@
  *   DELETE /api/profile              프로필 이미지 삭제 → 기본 이미지로 복귀
  *   GET    /api/deploy/preview       배포 시 공개 상태가 바뀌는 게시물 목록
  *   POST   /api/deploy               git add → commit → push (Actions가 배포)
+ *   *      /api/agent/*              그래프 작성 창의 AI 채팅 (graph-agent.mjs)
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -51,6 +52,7 @@ import {
   parsePostFile,
   readCategoryNames,
 } from './build-posts.mjs'
+import { handleAgentRequest } from './graph-agent.mjs'
 import { referencedImages, renameImageRefs } from './post-html.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -681,7 +683,7 @@ async function deploy(message) {
 
 // ---- 미들웨어 ---------------------------------------------------------------
 
-async function handleRequest(req, res) {
+async function handleRequest(server, req, res) {
   const url = new URL(req.url, 'http://localhost')
   const segments = url.pathname.split('/').filter(Boolean) // ['api', ...]
 
@@ -802,6 +804,10 @@ async function handleRequest(req, res) {
     }
   }
 
+  if (segments[1] === 'agent') {
+    if (await handleAgentRequest(server, req, res, segments[2], { readBody, sendJson })) return
+  }
+
   return sendJson(res, 404, { error: 'unknown endpoint' })
 }
 
@@ -831,7 +837,7 @@ export function editorApiPlugin() {
 
       server.middlewares.use((req, res, next) => {
         if (!req.url?.startsWith('/api/')) return next()
-        handleRequest(req, res).catch((err) => {
+        handleRequest(server, req, res).catch((err) => {
           sendJson(res, err.status ?? 500, { error: err.message })
         })
       })

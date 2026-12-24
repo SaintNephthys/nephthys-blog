@@ -155,3 +155,85 @@ export function deploy(message: string): Promise<{ log: string[] }> {
     body: JSON.stringify({ message }),
   })
 }
+
+// ---- 그래프 AI 채팅 (scripts/graph-agent.mjs) ------------------------------------
+
+export type AgentId = 'claude' | 'codex'
+
+export interface AgentInfo {
+  id: AgentId
+  name: string
+  /** ready 로그인됨 · login 로그인 필요 · missing 미설치 · error 확인 실패 */
+  state: 'ready' | 'login' | 'missing' | 'error'
+  version: string
+  /** 터미널에서 로그인할 때 쓰는 명령 */
+  login: string
+  error?: string
+}
+
+/** 설치·로그인 상태 — 모델을 부르지 않는다 */
+export function fetchAgentStatus(): Promise<{ agents: AgentInfo[] }> {
+  return request('/api/agent/status')
+}
+
+/** 짧은 요청을 실제로 보내 응답 시간(ms)을 잰다 */
+export function pingAgent(provider: AgentId, signal: AbortSignal): Promise<{ ms: number }> {
+  return request('/api/agent/ping', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider }),
+    signal,
+  })
+}
+
+export interface AgentChatMessage {
+  role: 'user' | 'assistant'
+  text: string
+  dsl?: string | null
+}
+
+export interface AgentGraphResult {
+  reply: string
+  /** 그래프를 바꿀 필요가 없는 답이면 null */
+  dsl: string | null
+  /** 고치기를 반복해도 남은 문법 오류 */
+  error: string | null
+}
+
+export type AgentPhase = { phase: 'generate' } | { phase: 'repair'; attempt: number }
+
+/** 요구 → DSL. 진행 단계는 onPhase로, 결과는 반환값으로 받는다. signal로 중지하면 CLI도 끝난다 */
+export async function askGraphAgent(
+  body: { provider: AgentId; messages: AgentChatMessage[]; spec: string },
+  onPhase: (phase: AgentPhase) => void,
+  signal: AbortSignal,
+): Promise<AgentGraphResult> {
+  const res = await fetch('/api/agent/graph', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!res.ok || !res.body) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string }
+    throw new Error(data.error ?? `요청 실패 (${res.status})`)
+  }
+  type Event =
+    | ({ type: 'status' } & AgentPhase)
+    | ({ type: 'result' } & AgentGraphResult)
+    | { type: 'error'; error: string }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) throw new Error('응답이 끝나기 전에 연결이 끊겼습니다.')
+    const lines = (rest + value).split('\n')
+    rest = lines.pop() ?? ''
+    for (const line of lines) {
+      const event = JSON.parse(line) as Event
+      if (event.type === 'status') onPhase(event)
+      else if (event.type === 'error') throw new Error(event.error)
+      else return event
+    }
+  }
+}
