@@ -1,5 +1,5 @@
 // "그림으로 보는 벡터의 기초"(content/posts/vector-basics-visual.html)의 장면
-import { add, Arc, Arrow, BLUE, Circle, Create, DEGREES, Dot, FadeIn, FadeOut, GRAY, GREEN, GrowArrow, Line, linear, mul, ORANGE, Polygon, RED, ReplacementTransform, scene, sub, Transform, VGroup, WHITE, YELLOW, type Vec } from 'tokuri'
+import { add, alignTex, Arc, Arrow, BLUE, Cancel, Circle, Create, DEGREES, Dot, FadeIn, FadeOut, GRAY, GREEN, GrowArrow, Line, linear, MathTex, mul, ORANGE, PINK, Polygon, RED, ReplacementTransform, scene, sub, Transform, TransformMatchingTex, VGroup, WHITE, YELLOW, type Vec } from 'tokuri'
 import { at, grid, UNIT, vector } from './lib/linear.ts'
 import { coord, dashed, num, rename, subtitles, tag, type Stage } from './lib/subtitle.ts'
 
@@ -238,21 +238,34 @@ export const VBDotMeaning = scene({ description: '내적은 b가 a 위에 드리
   say('반대쪽을 향하면 음수가 된다', 1.4)
 })
 
-export const VBCosineLaw = scene({ description: 'a, b, a − b가 이루는 삼각형에 코사인 법칙을 쓰고 같은 길이를 내적으로 펼친 식과 비교하면 a · b = |a||b| cos θ가 남는다' }, (s) => {
-  const say = subtitles(s), o: Vec = [-6.5, -1.4], A = add(o, [3.6, 0]), B = add(o, [1.5, 2.8]), x = 2
+export const VBCosineLaw = scene({ description: 'a, b, a − b가 이루는 삼각형에 코사인 법칙을 쓰고, 같은 길이를 내적으로 펼친 식과 견주어 같은 항을 지우면 a · b = |a||b| cos θ가 남는다' }, (s) => {
+  const say = subtitles(s), o: Vec = [-6.5, -1.4], A = add(o, [3.6, 0]), B = add(o, [1.5, 2.8])
   const go = (start: Vec, end: Vec, color: string) => Arrow({ start, end, color, buff: 0 })
   s.play(GrowArrow(go(o, A, BLUE)), GrowArrow(go(o, B, ORANGE)), FadeIn(tag('a', add(o, [1.8, -0.45]), BLUE, false)), FadeIn(tag('b', add(o, [0.3, 1.6]), ORANGE, false)))
   s.play(GrowArrow(go(B, A, YELLOW)), FadeIn(tag('a − b', add(o, [3.4, 1.8]), YELLOW, false)))
   const inside = Polygon({ vertices: [o, A, B], color: WHITE, fillOpacity: 0.25, strokeWidth: 0 })
   s.play(FadeIn(inside), Create(Arc({ radius: 0.7, angle: Math.atan2(2.8, 1.5) }).shift(o)), FadeIn(tag('θ', add(o, [1.05, 0.55]), WHITE, false)))
-  say('두 벡터와 그 차가 삼각형을 이룬다', 1)
-  const line = (text: string, y: number, color: string = WHITE, fontSize = 40) => FadeIn(tag(text, [x, y], color, false, fontSize))
-  s.play(line('|a − b|² = |a|² + |b|² − 2|a||b| cos θ', 2.9))
-  say('코사인 법칙으로 쓴 식', 1.4)
-  s.play(line('|a − b|² = |a|² + |b|² − 2(a · b)', 1.7))
-  say('같은 길이를 내적으로 펼친 식', 1.4)
-  s.play(line('−2|a||b| cos θ = −2(a · b)', 0.3))
-  say('두 식에서 같은 부분을 지운다', 1.2)
-  s.play(line('a · b = |a||b| cos θ', -1.2, YELLOW, 60))
-  say('내적 공식이 남는다', 1.6)
+  say('두 벡터와 그 차가 삼각형을 이룬다', 0.8)
+
+  // 변의 색을 식에서도 그대로 쓴다
+  const side = '|a-b|^2', aa = '|a|^2', bb = '|b|^2', cos = String.raw`|a||b|\cos\theta`, inner = String.raw`a \cdot b`
+  const colors = { [side]: YELLOW, [aa]: BLUE, [bb]: ORANGE, [cos]: GREEN, [inner]: PINK }, eq = (...parts: string[]) => MathTex(...parts, { fontSize: 42, colors })
+  const law = eq(side, '=', aa, '+', bb, '-', '2', cos), open = eq(side, '=', aa, '+', bb, '-', '2', inner), left = eq('-', '2', cos, '=', '-', '2', inner), end = eq(inner, '=', cos)
+  alignTex([law, open], '=', { buff: 0.45 }).moveTo([2.35, 2.6])
+  left.moveTo([2.35, 0.5])
+  end.moveTo([2.35, -1])
+  s.play(FadeIn(law))
+  say('코사인 법칙으로 쓴 식', 1)
+  s.play(TransformMatchingTex(law.copy(), open, { match: { [cos]: inner } }), { runTime: 2 })
+  say('같은 길이를 내적으로 펼친 식', 1)
+  say('두 식에서 같은 부분을 지운다', 0.3)
+  s.play(...[side, aa, bb].flatMap((part) => [law, open].map((f) => Cancel(f.getPart(part)))), { runTime: 1.2 })
+  s.wait(0.4)
+  say('남은 부분도 서로 같다', 0.2)
+  s.play(TransformMatchingTex(VGroup(law.copy(), open.copy()), left), { runTime: 2 })
+  s.wait(0.6)
+  say('−2로 나누면 내적 공식이 남는다', 0.2)
+  s.play(TransformMatchingTex(left.copy(), end), { runTime: 2 })
+  s.play(end.animate.scale(1.4), { runTime: 0.6 })
+  s.wait(1.6)
 })
