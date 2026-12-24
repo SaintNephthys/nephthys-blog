@@ -8,7 +8,7 @@ tags:
 summary: >-
   graph 코드 펜스(수학 문장 DSL)로 렌더되는 인터랙티브 그래프 — 곡선·음함수·적분·리만합·접선·방향장과 파라미터 슬라이더 동작
   확인.
-category: Dev
+category: dev-test
 ---
 <h1>감쇠 사인파</h1>
 <p>슬라이더로 진폭(a)·진동수(b)·감쇠(<code>d</code>)를 조절하면 곡선이 실시간으로 갱신된다.<br>
@@ -64,7 +64,7 @@ k = 1 : [-4, 4]</pre>
 회전 반지름 벡터 + 축 사영 선분, 2·3번 칸은 <code>point(f, t)</code> 추적점이 곡선 위를<br>
 따라간다. <code>animate</code> 지시문의 ▶ 버튼을 누르면 자동 재생된다.</p>
 <pre data-graph="">t = 45 : [0, 360, 1]
-animate t: 0 -> 360, 8s, loop
+animate t: 0 -&gt; 360, 8s, loop
 
 --- 단위원 (θ = t°)
 view x[-1.3, 1.3] y[-1.3, 1.3] equal
