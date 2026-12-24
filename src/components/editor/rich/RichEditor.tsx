@@ -9,6 +9,7 @@ import { CodeBlock } from './codeBlock'
 import { RichEditorContext, type RichEditorEnv } from './context'
 import { GraphNode, MathBlock, MathInline, PostImage } from './nodes'
 import RichToolbar from './RichToolbar'
+import { TokuriScene } from './tokuriNode'
 
 export interface RichEditorHandle {
   /** 커서 위치에 이미지(게시물 이미지 디렉터리 기준 파일명) 삽입 */
@@ -67,6 +68,7 @@ function RichEditor({
       MathInline,
       MathBlock,
       GraphNode,
+      TokuriScene,
       Placeholder.configure({ placeholder: '내용을 입력하세요…  (이미지는 붙여넣기·끌어다 놓기로 추가)' }),
     ],
     content: initialContent,

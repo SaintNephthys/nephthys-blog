@@ -9,6 +9,10 @@
  *                  data-size(1~99) = 기본 표시 크기(min(원본, 컨테이너 폭)) 대비 %
  *   수식           <span data-math="inline">LaTeX</span> · <div data-math="block">LaTeX</div>
  *   그래프         <pre data-graph>```graph DSL 문장들</pre>
+ *   Tokuri 장면    <tokuri-scene name="장면" background? loop? controls? paused? style? data-tokuri?><svg>…</svg></tokuri-scene>
+ *                  그림(svg)과 재생 데이터(data-tokuri)는 로컬의 `tokuri build content/posts --in-place`가
+ *                  채운다(빌드는 그대로 내보냄). 재생은 index.html이 연결한 public/tokuri/player.js가 맡는다.
+ *                  loop·controls·paused는 있기만 하면 켜진 것이다(값 없음)
  *   빈 문단        <p></p> — 에디터의 빈 줄. 게시물에서도 한 줄 높이를 차지한다
  * 규격은 게시물 파일에 영속되므로 하위 호환 확장(widening)만 허용한다.
  *
@@ -174,12 +178,21 @@ function wrapCodeBlocks() {
   }
 }
 
+/** 그림 속 글자는 본문이 아니다 — 목차·검색·읽기 시간에서 뺀다 */
+const isScene = (node) => node.tagName === 'tokuri-scene'
+
+/** 장면을 뺀 노드의 글자 */
+function textOf(node) {
+  if (isScene(node)) return ''
+  return node.children ? node.children.map(textOf).join('') : toString(node)
+}
+
 /** 목차(H1·H2)와 검색 텍스트(모든 헤더 + 목록 항목의 자기 텍스트) 수집 */
 function collectOutline(tree) {
   const toc = []
   const search = []
   const ownText = (li) =>
-    toString({ ...li, children: li.children.filter((c) => !(c.type === 'element' && /^(ul|ol)$/.test(c.tagName))) })
+    textOf({ ...li, children: li.children.filter((c) => !(c.type === 'element' && /^(ul|ol)$/.test(c.tagName))) })
       .replace(/\s+/g, ' ')
       .trim()
   const walk = (node) => {
@@ -207,7 +220,7 @@ function collectOutline(tree) {
 
 /** 본문 글자 수 기반 읽기 시간(분) — 한글 기준 분당 약 500자 */
 function readMinutes(tree) {
-  const chars = toString(tree).replace(/\s+/g, '').length
+  const chars = textOf(tree).replace(/\s+/g, '').length
   return Math.max(1, Math.round(chars / 500))
 }
 
