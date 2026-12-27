@@ -9,6 +9,10 @@ export function formatPostHtml(html: string): string {
   // 표의 편집기 전용 레이아웃 흔적(colgroup·min-width)은 게시물 원본에 남기지 않는다
   tpl.content.querySelectorAll('table > colgroup').forEach((el) => el.remove())
   tpl.content.querySelectorAll('table[style]').forEach((el) => el.removeAttribute('style'))
+  // 입력란을 연 채 저장한 빈 수식은 남기지 않는다
+  tpl.content.querySelectorAll('[data-math]').forEach((el) => {
+    if (!el.textContent?.trim()) el.remove()
+  })
   const blocks: string[] = []
   for (const node of Array.from(tpl.content.childNodes)) {
     if (node.nodeType === Node.ELEMENT_NODE) blocks.push((node as Element).outerHTML)

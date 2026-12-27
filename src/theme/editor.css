@@ -489,6 +489,11 @@
   transform: translateX(-50%);
 }
 
+.rmath__editor button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .rmath__editor input,
 .rmath__editor textarea {
   width: 20rem;

@@ -139,7 +139,7 @@ function RichToolbar({ editor, onPickImages, onInsertGraph, onOpenDrawing }: Ric
         {btn(I.quote, '인용', () => chain().toggleBlockquote().run(), s.quote)}
         {btn(I.codeBlock, '코드 블록', () => chain().toggleCodeBlock().run(), s.codeBlock)}
         {btn(I.hr, '구분선', () => chain().setHorizontalRule().run())}
-        {btn(I.table, '표 삽입', () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), s.table)}
+        {btn(I.table, '표 삽입', () => chain().leaveMath().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), s.table)}
         <span className="rtoolbar__sep" />
         <button
           type="button"
@@ -150,8 +150,9 @@ function RichToolbar({ editor, onPickImages, onInsertGraph, onOpenDrawing }: Ric
         >
           {I.image}
         </button>
-        {btn(I.mathInline, '인라인 수식', () => chain().insertMath(false).run())}
-        {btn(I.mathBlock, '블록 수식', () => chain().insertMath(true).run())}
+        {/* focus()를 부르지 않는다 — 포커스가 본문으로 돌아가 수식 입력란에 바로 쓸 수 없다 */}
+        {btn(I.mathInline, '인라인 수식', () => editor.commands.insertMath(false))}
+        {btn(I.mathBlock, '블록 수식', () => editor.commands.insertMath(true))}
         {btn(I.graph, '그래프', onInsertGraph)}
         {btn(I.shape, '도형 그리기 (SVG)', onOpenDrawing)}
         <span className="rtoolbar__sep" />

@@ -102,7 +102,7 @@ function RichEditor({
     handleRef,
     () => ({
       insertImage: (fileName) => {
-        editor?.chain().focus().setImage({ src: fileName, alt: '' }).run()
+        editor?.chain().focus().leaveMath().setImage({ src: fileName, alt: '' }).run()
       },
       getHTML: () => editor?.getHTML() ?? '',
     }),
@@ -127,7 +127,7 @@ function RichEditor({
           editor={editor}
           onPickImages={onUploadImages}
           onInsertGraph={() =>
-            setGraphDlg({ apply: (spec) => editor.chain().focus().insertGraph(spec).run() })
+            setGraphDlg({ apply: (spec) => editor.chain().focus().leaveMath().insertGraph(spec).run() })
           }
           onOpenDrawing={() => onOpenDrawing(null)}
         />

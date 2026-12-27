@@ -9,7 +9,8 @@
  */
 import { mergeAttributes, Node } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
-import { NodeSelection } from '@tiptap/pm/state'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import GraphView from './GraphView'
 import ImageView from './ImageView'
@@ -18,10 +19,15 @@ import MathView from './MathView'
 const stopInputs = ({ event }: { event: Event }) =>
   (event.target as HTMLElement).closest?.('input, textarea, button') != null
 
+const isMath = (node: PMNode) => node.type.name === 'mathInline' || node.type.name === 'mathBlock'
+
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     math: {
-      insertMath: (block: boolean, latex?: string) => ReturnType
+      /** 커서 자리에 수식을 넣고 입력란을 연다. 선택한 글자가 있으면 그 글자를 수식으로 바꾼다 */
+      insertMath: (block: boolean) => ReturnType
+      /** 수식이 선택돼 있으면 커서를 그 뒤로 옮긴다 — 다른 것을 삽입할 때 쓰던 수식을 덮어쓰지 않게 한다 */
+      leaveMath: () => ReturnType
     }
   }
 }
@@ -63,12 +69,22 @@ export const MathInline = Node.create({
     return {
       // 삽입한 수식 노드를 바로 선택해 LaTeX 입력란이 열린 상태로 둔다
       insertMath:
-        (block, latex = '') =>
-        ({ chain }) => {
+        (block) =>
+        ({ chain, state }) => {
           const type = block ? 'mathBlock' : 'mathInline'
+          const { selection, doc } = state
+          const { $from, $to, from, to } = selection
+          // 한 문단 안에서 선택한 글자는 수식의 처음 내용이 된다. 그 밖의 선택(쓰던 수식·이미지·여러 문단)은
+          // 바꿔치기하지 않고 그 뒤에 넣는다
+          const inText = selection instanceof TextSelection && $from.sameParent($to)
+          const latex = inText
+            ? doc.textBetween(from, to, ' ', (leaf) => (isMath(leaf) ? leaf.attrs.latex : '')).trim()
+            : ''
           return chain()
-            .insertContent({ type, attrs: { latex } })
+            .insertContentAt(inText ? { from, to } : to, { type, attrs: { latex } })
             .command(({ tr }) => {
+              // 블록은 삽입하면 바로 선택된다. 앞에 다른 수식이 있을 수 있으므로 먼저 확인한다
+              if (tr.selection instanceof NodeSelection && tr.selection.node.type.name === type) return true
               const { $from } = tr.selection
               const before = $from.nodeBefore
               if (before?.type.name === type) {
@@ -84,7 +100,32 @@ export const MathInline = Node.create({
             })
             .run()
         },
+      leaveMath:
+        () =>
+        ({ tr }) => {
+          const { selection } = tr
+          if (selection instanceof NodeSelection && isMath(selection.node)) {
+            tr.setSelection(TextSelection.near(selection.$to))
+          }
+          return true
+        },
     }
+  },
+
+  // 비워 둔 채 떠난 수식은 지운다 — 인라인과 블록 모두 여기서 처리한다
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        appendTransaction: (transactions, old, state) => {
+          if (!(old.selection instanceof NodeSelection) || !isMath(old.selection.node)) return null
+          const pos = transactions.reduce((at, tr) => tr.mapping.map(at), old.selection.from)
+          const node = state.doc.nodeAt(pos)
+          if (!node || !isMath(node) || node.attrs.latex.trim()) return null
+          if (state.selection instanceof NodeSelection && state.selection.from === pos) return null
+          return state.tr.delete(pos, pos + node.nodeSize)
+        },
+      }),
+    ]
   },
 })
 
