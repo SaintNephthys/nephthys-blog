@@ -21,6 +21,16 @@ export interface EditorPost extends EditorPostMeta {
   content: string
 }
 
+/** 서버에 저장된 글 — version은 파일의 판. 저장할 때 돌려보내 그사이 파일이 바뀌었는지 확인한다 */
+export interface LoadedPost extends EditorPost {
+  version: string
+}
+
+export interface DeployFile {
+  path: string
+  change: 'add' | 'modify' | 'delete' | 'rename'
+}
+
 export interface DeployPreview {
   publish: string[]
   unpublish: string[]
@@ -30,13 +40,29 @@ export interface DeployPreview {
   drafts: string[]
   /** 게시물 외 사이트 설정 변경 (예: 프로필 이미지) */
   site: string[]
-  hasChanges: boolean
+  /** 배포가 커밋하는 모든 파일 (content 전체) */
+  files: DeployFile[]
+  /** 커밋했지만 아직 올리지 않은 커밋의 제목 */
+  commits: string[]
+}
+
+/** changed 연 뒤에 파일이 바뀜 · missing 파일이 없어짐 · exists 새 글의 주소를 이미 다른 글이 씀 */
+export type SaveConflict = 'changed' | 'missing' | 'exists'
+
+export class ApiError extends Error {
+  status: number
+  conflict?: SaveConflict
+  constructor(message: string, status: number, conflict?: SaveConflict) {
+    super(message)
+    this.status = status
+    this.conflict = conflict
+  }
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
-  const data = (await res.json()) as T & { error?: string }
-  if (!res.ok) throw new Error(data.error ?? `요청 실패 (${res.status})`)
+  const data = (await res.json()) as T & { error?: string; conflict?: SaveConflict }
+  if (!res.ok) throw new ApiError(data.error ?? `요청 실패 (${res.status})`, res.status, data.conflict)
   return data
 }
 
@@ -44,7 +70,7 @@ export function listPosts(): Promise<{ posts: EditorPostMeta[] }> {
   return request('/api/posts')
 }
 
-export function getPost(slug: string): Promise<EditorPost> {
+export function getPost(slug: string): Promise<LoadedPost> {
   return request(`/api/posts/${encodeURIComponent(slug)}`)
 }
 
@@ -56,17 +82,28 @@ export interface SavePostResult {
   relinked: string[]
   /** 주소 변경으로 이름이 바뀐 이미지 파일 수 */
   renamedImages: number
+  /** 저장된 파일의 판 */
+  version: string
+}
+
+export interface SavePostOptions {
+  /** 저장된 옛 slug — post.slug와 다르면 주소 변경 */
+  renameFrom?: string | null
+  /** 글을 열 때 받은 판, 새 글은 null */
+  baseVersion: string | null
+  /** 파일이 바뀌었어도 덮어쓴다 */
+  force?: boolean
 }
 
 /**
  * 게시물 저장. renameFrom(저장된 옛 slug)이 post.slug와 다르면 서버가 주소 변경을 함께 수행한다 —
  * 게시물 파일·이미지 디렉터리 이동 + 이미지 파일명 변경(<새 slug>-<원래 이름>) + 모든 게시물의 내부 링크(/post/<옛 slug>/) 갱신.
  */
-export function savePost(post: EditorPost, renameFrom?: string | null): Promise<SavePostResult> {
+export function savePost(post: EditorPost, { renameFrom, ...options }: SavePostOptions): Promise<SavePostResult> {
   return request(`/api/posts/${encodeURIComponent(post.slug)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(renameFrom && renameFrom !== post.slug ? { ...post, renameFrom } : post),
+    body: JSON.stringify({ ...post, ...options, ...(renameFrom && renameFrom !== post.slug ? { renameFrom } : {}) }),
   })
 }
 

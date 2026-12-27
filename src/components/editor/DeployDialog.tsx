@@ -1,4 +1,4 @@
-import type { DeployPreview } from '../../lib/editorApi'
+import type { DeployFile, DeployPreview } from '../../lib/editorApi'
 
 interface DeployDialogProps {
   info: { preview: DeployPreview; message: string }
@@ -8,7 +8,9 @@ interface DeployDialogProps {
   onCancel: () => void
 }
 
-/** 배포 확인 — 기준 브랜치 대비 공개 상태가 바뀌는 게시물과 커밋 메시지 */
+const CHANGE_LABEL: Record<DeployFile['change'], string> = { add: '새 파일', modify: '수정', delete: '삭제', rename: '이름 변경' }
+
+/** 배포 확인 — 기준 브랜치 대비 공개 상태가 바뀌는 게시물, 실제로 올라가는 파일, 커밋 메시지 */
 function DeployDialog({ info, busy, onMessageChange, onConfirm, onCancel }: DeployDialogProps) {
   const { preview } = info
   const nothingPublic =
@@ -46,6 +48,22 @@ function DeployDialog({ info, busy, onMessageChange, onConfirm, onCancel }: Depl
               <p>공개 상태가 바뀌는 항목이 없습니다.</p>
             </div>
           )}
+          {section('이미 커밋되어 함께 올라가는 것', preview.commits)}
+          <div className="dialog__section">
+            <h4>올라가는 파일 {preview.files.length}개</h4>
+            {preview.files.length === 0 ? (
+              <p>새로 커밋할 파일이 없습니다.</p>
+            ) : (
+              <ul className="dialog__files">
+                {preview.files.map((f) => (
+                  <li key={f.path}>
+                    <span className={`dialog__change dialog__change--${f.change}`}>{CHANGE_LABEL[f.change]}</span>
+                    <span className="dialog__path">{f.path}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <div className="dialog__section">
             <h4>커밋 메시지</h4>
             <input type="text" value={info.message} onChange={(e) => onMessageChange(e.target.value)} />

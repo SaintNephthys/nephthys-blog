@@ -92,6 +92,15 @@
   color: var(--text-faint);
 }
 
+.editor__group--backup .editor__post-item {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.editor__group--backup .editor__post-item + .editor__post-item {
+  margin-top: 0.3rem;
+}
+
 .editor__post-item {
   display: flex;
   flex-direction: column;
@@ -567,6 +576,10 @@
   color: var(--text-faint);
 }
 
+.settings-card__hint--warn {
+  color: var(--warn);
+}
+
 .badge {
   flex-shrink: 0;
   padding: 0.05rem 0.55rem;
@@ -749,6 +762,13 @@
   font-size: 1.2rem;
   font-weight: 700;
   color: var(--heading);
+}
+
+.editor__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
 }
 
 /* ---- 카테고리 관리 · 그래프 문법 탭 ---- */
@@ -1001,6 +1021,34 @@
   margin: 0;
   padding-left: 1.2rem;
   font-size: 0.875rem;
+}
+
+.dialog__section .dialog__files {
+  padding: 0;
+  list-style: none;
+}
+
+.dialog__files li {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.dialog__change {
+  flex: 0 0 4.2rem;
+  color: var(--text-muted);
+}
+
+.dialog__change--add {
+  color: var(--success);
+}
+
+.dialog__change--delete {
+  color: var(--danger);
+}
+
+.dialog__path {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .dialog__section p {

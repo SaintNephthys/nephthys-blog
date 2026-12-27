@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import BookCover from '../components/post/BookCover'
+import { ConflictDialog, RecoverDialog } from '../components/editor/BackupDialogs'
 import CategoryManager from '../components/editor/CategoryManager'
 import DeployDialog from '../components/editor/DeployDialog'
 import DrawComposer, { type DrawingApi } from '../components/editor/DrawComposer'
@@ -9,6 +10,7 @@ import RichEditor, { type RichEditorHandle } from '../components/editor/rich/Ric
 import TagInput from '../components/editor/TagInput'
 import { BOOK_CATEGORY } from '../lib/book'
 import {
+  ApiError,
   deletePost,
   deploy,
   fetchDeployPreview,
@@ -22,7 +24,16 @@ import {
   type DeployPreview,
   type EditorPost,
   type EditorPostMeta,
+  type LoadedPost,
 } from '../lib/editorApi'
+import {
+  deleteBackup,
+  getBackup,
+  listBackups,
+  postBackupKey,
+  putBackup,
+  type EditorBackup,
+} from '../lib/editorBackup'
 import { formatPostHtml } from '../lib/postHtml'
 import { invalidatePostIndex, paths } from '../lib/posts'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
@@ -49,6 +60,27 @@ interface StatusMessage {
   error?: boolean
 }
 
+/** 임시 저장 간격 — 입력이 멈추고 1초 뒤, 계속 입력하는 동안에는 5초마다 */
+const BACKUP_IDLE_MS = 1000
+const BACKUP_MAX_MS = 5000
+
+const newBackupKey = () => `new:${Date.now()}`
+
+const isBlank = (post: EditorPost) => !post.title.trim() && !post.content.replaceAll('<p></p>', '').trim()
+
+/** 편집할 수 있는 값이 모두 같은지 */
+function samePost(a: EditorPost, b: EditorPost): boolean {
+  const pick = (p: EditorPost) =>
+    JSON.stringify([p.title, p.date, p.category, p.tags, p.summary, p.draft, p.book ?? null, formatPostHtml(p.content)])
+  return pick(a) === pick(b)
+}
+
+/** 저장하는 동안 새로 고친 값은 지키고, 나머지는 저장된 값으로 맞춘다 */
+function keepEdits(sent: EditorPost, now: EditorPost, saved: EditorPost): EditorPost {
+  const edited = Object.entries(now).filter(([key, value]) => value !== sent[key as keyof EditorPost])
+  return { ...saved, ...Object.fromEntries(edited) }
+}
+
 function EditorPage() {
   useDocumentTitle('에디터')
   const [tab, setTab] = useState<EditorTab>('posts')
@@ -60,16 +92,49 @@ function EditorPage() {
   // 다음 저장 때 주소 변경(파일·이미지 디렉터리 이동 + 다른 글의 내부 링크 갱신)이 함께 일어난다.
   const [savedSlug, setSavedSlug] = useState<string | null>(null)
   const isNew = savedSlug === null
+  // 연 파일의 판 — 저장할 때 서버가 그사이 파일이 바뀌었는지 확인한다. 새 글은 null
+  const [version, setVersion] = useState<string | null>(null)
+  const [newKey, setNewKey] = useState('')
+  const backupKey = savedSlug === null ? newKey : postBackupKey(savedSlug)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<StatusMessage | null>(null)
   const [mode, setMode] = useState<EditMode>('visual')
-  // HTML 소스 모드에서 돌아올 때 에디터를 새 본문으로 다시 띄우기 위한 세대 번호
-  const [editorGen, setEditorGen] = useState(0)
+  // 에디터에 넘기는 처음 본문 — 에디터를 새로 띄울 때만 바꾼다. 입력할 때마다 바뀌는 form.content를 넘기면
+  // 개발용 React가 바뀐 prop을 성능 기록에 통째로 쌓아, 큰 글에서는 브라우저가 탭을 강제로 새로고침한다.
+  const [seed, setSeed] = useState({ gen: 0, content: '' })
   const [deployInfo, setDeployInfo] = useState<{ preview: DeployPreview; message: string } | null>(null)
   // 도형 모달 — initialFile이 있으면 해당 svg를 열어 편집(본문 이미지의 '도형 편집' 진입)
   const [draw, setDraw] = useState<{ initialFile: string | null } | null>(null)
+  const [backups, setBackups] = useState<EditorBackup[]>([])
+  const [backupState, setBackupState] = useState<{ at: number } | 'failed' | null>(null)
+  const [recovery, setRecovery] = useState<{ backup: EditorBackup; post: LoadedPost | null } | null>(null)
+  const [conflict, setConflict] = useState<{
+    kind: 'changed' | 'missing'
+    overrides?: Partial<EditorPost>
+  } | null>(null)
+  // 주소 변경은 서버가 본문도 고치므로 끝날 때까지 편집을 막는다
+  const [renaming, setRenaming] = useState(false)
   const richRef = useRef<RichEditorHandle>(null)
+  // 저장처럼 기다리는 작업이 끝났을 때 최신 값과 비교하기 위한 사본 — 바꿀 때는 applyForm·markDirty만 쓴다
+  const formRef = useRef<EditorPost | null>(null)
+  const dirtyRef = useRef(false)
+  const savingRef = useRef(false)
+  /** 글을 새로 열 때마다 증가 — 저장하는 동안 다른 글로 옮겼는지 확인한다 */
+  const sessionRef = useRef(0)
+  const backupDueRef = useRef(0)
+
+  const applyForm = useCallback((next: EditorPost | null) => {
+    formRef.current = next
+    setForm(next)
+  }, [])
+
+  const markDirty = (next: boolean) => {
+    dirtyRef.current = next
+    setDirty(next)
+  }
+
+  const remountEditor = (content: string) => setSeed((prev) => ({ gen: prev.gen + 1, content }))
 
   const refreshList = useCallback(async () => {
     const { posts: list } = await listPosts()
@@ -81,8 +146,20 @@ function EditorPage() {
     setAllCategories(list)
   }, [])
 
+  const refreshBackups = useCallback(async () => {
+    try {
+      setBackups(await listBackups())
+    } catch {
+      setBackupState('failed')
+    }
+  }, [])
+
   useEffect(() => {
     let cancelled = false
+    listBackups().then(
+      (list) => !cancelled && setBackups(list),
+      () => !cancelled && setBackupState('failed'),
+    )
     Promise.all([listPosts(), listCategories()])
       .then(([{ posts: list }, { categories: cats }]) => {
         if (cancelled) return
@@ -105,49 +182,178 @@ function EditorPage() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
+  // 임시 저장 — 브라우저가 탭을 강제로 닫으면 위의 경고도 뜨지 않으므로 작업을 따로 남겨 둔다
+  const saveBackup = async () => {
+    const current = formRef.current
+    backupDueRef.current = 0
+    if (!current || !dirtyRef.current || (savedSlug === null && isBlank(current))) return
+    try {
+      const at = Date.now()
+      await putBackup({ key: backupKey, savedSlug, version, form: current, savedAt: at })
+      setBackupState({ at })
+    } catch {
+      setBackupState('failed')
+    }
+  }
+  const saveBackupRef = useRef(saveBackup)
+  useEffect(() => {
+    saveBackupRef.current = saveBackup
+  })
+  useEffect(() => {
+    if (!dirty || !form) return
+    const now = Date.now()
+    backupDueRef.current ||= now + BACKUP_MAX_MS
+    const wait = Math.max(0, Math.min(BACKUP_IDLE_MS, backupDueRef.current - now))
+    const timer = window.setTimeout(() => void saveBackupRef.current(), wait)
+    return () => window.clearTimeout(timer)
+  }, [dirty, form])
+  useEffect(() => {
+    const flush = () => {
+      if (document.visibilityState === 'hidden') void saveBackupRef.current()
+    }
+    document.addEventListener('visibilitychange', flush)
+    return () => document.removeEventListener('visibilitychange', flush)
+  }, [])
+
   const handleCategoriesChanged = useCallback(
     async (rename?: { from: string; to: string }) => {
       await Promise.all([refreshCategories(), refreshList()])
-      if (rename) {
-        setForm((prev) =>
-          prev && prev.category === rename.from ? { ...prev, category: rename.to } : prev,
-        )
-      }
+      const current = formRef.current
+      if (rename && current?.category === rename.from) applyForm({ ...current, category: rename.to })
     },
-    [refreshCategories, refreshList],
+    [applyForm, refreshCategories, refreshList],
   )
 
   const confirmDiscard = () =>
-    !dirty || window.confirm('저장하지 않은 변경 사항이 있습니다. 계속할까요?')
+    !dirty || window.confirm('저장하지 않은 변경 사항이 있습니다. 계속하면 사라집니다.')
 
   const updateForm = (patch: Partial<EditorPost>) => {
-    setForm((prev) => (prev ? { ...prev, ...patch } : prev))
-    setDirty(true)
+    if (!formRef.current) return
+    applyForm({ ...formRef.current, ...patch })
+    markDirty(true)
+    // '저장됨' 같은 지난 알림은 고치는 순간 틀린 말이 된다. 오류는 다음 저장까지 남긴다
+    setStatus((prev) => (prev?.error ? prev : null))
   }
 
-  const openPost = (post: EditorPost, fresh: boolean) => {
-    setForm(post)
-    setSavedSlug(fresh ? null : post.slug)
-    setDirty(fresh)
+  const openPost = (
+    post: EditorPost,
+    origin: { slug: string | null; version: string | null; dirty: boolean; newKey?: string },
+  ) => {
+    sessionRef.current += 1
+    applyForm(post)
+    setSavedSlug(origin.slug)
+    setVersion(origin.version)
+    setNewKey(origin.newKey ?? newBackupKey())
+    markDirty(origin.dirty)
     setMode('visual')
-    setEditorGen((g) => g + 1)
+    remountEditor(post.content)
     setStatus(null)
+    setBackupState(null)
   }
+
+  /** 지금 글의 저장하지 않은 작업을 버린다 — confirmDiscard로 확인받은 뒤, 다른 글을 열기 직전에 부른다 */
+  const dropWork = async () => {
+    if (!dirtyRef.current) return
+    markDirty(false)
+    await deleteBackup(backupKey).catch(() => {})
+  }
+
+  const openSaved = ({ version: loadedVersion, ...post }: LoadedPost) =>
+    openPost(post, { slug: post.slug, version: loadedVersion, dirty: false })
 
   const selectPost = async (slug: string) => {
     if (!confirmDiscard()) return
     try {
-      openPost(await getPost(slug), false)
+      const reopening = slug === savedSlug
+      const post = await getPost(slug)
+      const backup = reopening ? undefined : await getBackup(postBackupKey(slug)).catch(() => undefined)
+      if (backup && !samePost(backup.form, post)) {
+        setRecovery({ backup, post })
+        return
+      }
+      if (backup) await deleteBackup(backup.key)
+      await dropWork()
+      openSaved(post)
+      void refreshBackups()
     } catch (err) {
       setStatus({ text: (err as Error).message, error: true })
     }
   }
 
+  /** 목록의 '저장하지 않은 작업' 열기 */
+  const selectBackup = async (backup: EditorBackup) => {
+    if (!confirmDiscard()) return
+    try {
+      const post =
+        backup.savedSlug === null
+          ? null
+          : await getPost(backup.savedSlug).catch((err: unknown) => {
+              if (err instanceof ApiError && err.status === 404) return null
+              throw err
+            })
+      setRecovery({ backup, post })
+    } catch (err) {
+      setStatus({ text: (err as Error).message, error: true })
+    }
+  }
+
+  const restoreBackup = async () => {
+    if (!recovery) return
+    const { backup, post } = recovery
+    setBusy(true)
+    try {
+      await dropWork()
+      const slug = post ? backup.savedSlug : null
+      const nextNewKey = backup.key.startsWith('new:') ? backup.key : newBackupKey()
+      const key = slug === null ? nextNewKey : postBackupKey(slug)
+      if (key !== backup.key) {
+        // 같은 글에 다른 작업이 남아 있으면 덮어쓰지 않고 따로 둔다
+        const other = await getBackup(key)
+        if (other) await putBackup({ ...other, key: `copy:${Date.now()}` })
+        await putBackup({ ...backup, key, savedSlug: slug, version: post ? backup.version : null })
+        await deleteBackup(backup.key)
+      }
+      openPost(backup.form, { slug, version: post ? backup.version : null, dirty: true, newKey: nextNewKey })
+      setRecovery(null)
+      setStatus({ text: '이어서 쓰는 중' })
+      await refreshBackups()
+    } catch (err) {
+      setStatus({ text: (err as Error).message, error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const discardBackup = async () => {
+    if (!recovery) return
+    const { backup, post } = recovery
+    setBusy(true)
+    try {
+      await deleteBackup(backup.key)
+      if (post) {
+        await dropWork()
+        openSaved(post)
+      }
+      setRecovery(null)
+      await refreshBackups()
+    } catch (err) {
+      setStatus({ text: (err as Error).message, error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const newPost = () => {
     if (!confirmDiscard()) return
+    // 이미 있는 글과 겹치지 않는 주소
+    const used = new Set(posts.map((p) => p.slug.toLowerCase()))
+    const base = `${today()}-untitled`
+    let slug = base
+    for (let n = 2; used.has(slug); n++) slug = `${base}-${n}`
+    void dropWork()
     openPost(
       {
-        slug: `${today()}-untitled`,
+        slug,
         title: '',
         date: today(),
         category: '',
@@ -157,15 +363,18 @@ function EditorPage() {
         book: null,
         content: '',
       },
-      true,
+      { slug: null, version: null, dirty: true },
     )
+    void refreshBackups()
   }
 
   /** 저장 — 성공하면 저장된 slug, 실패·취소면 null. 주소가 바뀌었으면 주소 변경을 함께 수행한다. */
-  const save = async (overrides?: Partial<EditorPost>): Promise<string | null> => {
-    if (!form) return null
-    const slug = form.slug.trim()
-    const post: EditorPost = { ...form, ...overrides, slug, content: formatPostHtml(form.content) }
+  const save = async (overrides?: Partial<EditorPost>, force = false): Promise<string | null> => {
+    const sent = formRef.current
+    if (!sent || savingRef.current) return null
+    const session = sessionRef.current
+    const slug = sent.slug.trim()
+    const post: EditorPost = { ...sent, ...overrides, slug, content: formatPostHtml(sent.content) }
     const renameFrom = savedSlug !== null && slug !== savedSlug ? savedSlug : null
     if (!SLUG_RE.test(slug)) {
       setStatus({ text: `주소에 쓸 수 없는 문자가 있습니다: ${slug || '(빈 값)'}`, error: true })
@@ -173,7 +382,8 @@ function EditorPage() {
     }
     if (
       renameFrom &&
-      !form.draft &&
+      !force &&
+      !sent.draft &&
       !window.confirm(
         `발행된 글의 주소를 바꿉니다.\n${renameFrom} → ${slug}\n\n` +
           '다른 게시물의 내부 링크는 자동으로 갱신되지만, 배포 후에는 기존 URL(외부 공유 링크·검색 결과)이 더 이상 열리지 않습니다.',
@@ -181,28 +391,69 @@ function EditorPage() {
     ) {
       return null
     }
+    savingRef.current = true
     setBusy(true)
+    setRenaming(renameFrom !== null)
     try {
-      const result = await savePost(post, renameFrom)
-      setForm({ ...post, content: result.content })
-      setSavedSlug(slug)
-      setDirty(false)
-      const time = new Date().toLocaleTimeString('ko-KR', { hour12: false })
-      setStatus({
-        text: renameFrom
-          ? `주소 변경됨 ${renameFrom} → ${slug}` +
-            (result.renamedImages > 0 ? ` · 이미지 이름 변경 ${result.renamedImages}개` : '') +
-            (result.relinked.length > 0 ? ` · 링크 갱신 ${result.relinked.length}개 글` : '')
-          : `저장됨 ${time}${post.draft ? ' (초안)' : ''}`,
-      })
-      // 이미지 경로(assetBase)와 자기 참조 링크가 바뀌었으므로 에디터를 새 본문으로 다시 띄운다
-      if (renameFrom) setEditorGen((g) => g + 1)
+      const result = await savePost(post, { renameFrom, baseVersion: version, force })
+      // 저장하는 동안 다른 글을 열었으면 그 글을 건드리지 않는다
+      if (sessionRef.current === session) {
+        const now = formRef.current ?? sent
+        const edited = now !== sent
+        const saved = { ...post, content: result.content }
+        applyForm(edited ? keepEdits(sent, now, saved) : saved)
+        setSavedSlug(slug)
+        setVersion(result.version)
+        markDirty(edited)
+        setConflict(null)
+        // 저장하는 동안 고친 내용은 새 주소의 이름으로 곧 다시 임시 저장된다
+        if (!edited || backupKey !== postBackupKey(slug)) await deleteBackup(backupKey).catch(() => {})
+        if (!edited) setBackupState(null)
+        const time = new Date().toLocaleTimeString('ko-KR', { hour12: false })
+        setStatus({
+          text: renameFrom
+            ? `주소 변경됨 ${renameFrom} → ${slug}` +
+              (result.renamedImages > 0 ? ` · 이미지 이름 변경 ${result.renamedImages}개` : '') +
+              (result.relinked.length > 0 ? ` · 링크 갱신 ${result.relinked.length}개 글` : '')
+            : `저장됨 ${time}${post.draft ? ' (초안)' : ''}`,
+        })
+        // 이미지 경로(assetBase)와 자기 참조 링크가 바뀌었으므로 에디터를 새 본문으로 다시 띄운다
+        if (renameFrom) remountEditor(result.content)
+      }
       await Promise.all([refreshList(), refreshCategories()])
       invalidatePostIndex() // 공개 인덱스 사용처(목록·패널) 즉시 갱신
       return slug
     } catch (err) {
-      setStatus({ text: (err as Error).message, error: true })
+      if (err instanceof ApiError && (err.conflict === 'changed' || err.conflict === 'missing')) {
+        setConflict({ kind: err.conflict, overrides })
+      } else {
+        setStatus({ text: (err as Error).message, error: true })
+      }
       return null
+    } finally {
+      savingRef.current = false
+      setBusy(false)
+      setRenaming(false)
+    }
+  }
+
+  /** 저장 충돌에서 파일 쪽을 고름 — 쓰던 내용은 따로 남긴 뒤에 파일을 연다 */
+  const loadFile = async () => {
+    const current = formRef.current
+    if (!current || savedSlug === null) return
+    setBusy(true)
+    try {
+      const post = await getPost(savedSlug)
+      const at = Date.now()
+      await putBackup({ key: `copy:${at}`, savedSlug, version, form: current, savedAt: at })
+      await dropWork()
+      openSaved(post)
+      setConflict(null)
+      setStatus({ text: '파일 내용을 불러왔습니다' })
+      await refreshBackups()
+    } catch (err) {
+      setStatus({ text: (err as Error).message, error: true })
+      setConflict(null)
     } finally {
       setBusy(false)
     }
@@ -263,7 +514,7 @@ function EditorPage() {
         if (!overwrite) richRef.current?.insertImage(saved)
         setStatus({ text: `도형 SVG ${overwrite ? '덮어쓰기' : '저장'} 완료 — ${saved}` })
         // 덮어쓴 이미지가 에디터에 바로 반영되도록 다시 띄운다(브라우저 이미지 캐시 회피)
-        if (overwrite) setEditorGen((g) => g + 1)
+        if (overwrite) remountEditor(formRef.current?.content ?? '')
         return true
       } catch (err) {
         setStatus({ text: (err as Error).message, error: true })
@@ -300,9 +551,11 @@ function EditorPage() {
     setBusy(true)
     try {
       await deletePost(savedSlug)
-      setForm(null)
+      await deleteBackup(backupKey).catch(() => {})
+      sessionRef.current += 1
+      applyForm(null)
       setSavedSlug(null)
-      setDirty(false)
+      markDirty(false)
       setStatus({ text: '삭제됨' })
       await Promise.all([refreshList(), refreshCategories()])
       invalidatePostIndex()
@@ -375,9 +628,9 @@ function EditorPage() {
   const switchMode = (next: EditMode) => {
     if (!form || next === mode) return
     if (next === 'html') {
-      setForm({ ...form, content: formatPostHtml(form.content) })
+      applyForm({ ...form, content: formatPostHtml(form.content) })
     } else {
-      setEditorGen((g) => g + 1) // 소스에서 고친 HTML로 에디터를 다시 띄운다
+      remountEditor(form.content) // 소스에서 고친 HTML로 에디터를 다시 띄운다
     }
     setMode(next)
   }
@@ -395,6 +648,8 @@ function EditorPage() {
   // 본문 이미지는 저장된 주소의 디렉터리에서 읽는다(주소 입력 중에도 이미지가 깨지지 않도록)
   const assetSlug = savedSlug ?? form?.slug
   const assetBase = assetSlug ? `${import.meta.env.BASE_URL}posts/images/${encodeURIComponent(assetSlug)}/` : ''
+  const otherBackups = backups.filter((b) => !form || b.key !== backupKey)
+  const statusText = [status?.text, dirty && '저장되지 않은 변경'].filter(Boolean).join(' · ')
   const slugInput = form?.slug.trim() ?? ''
   const slugInvalid = form !== null && !SLUG_RE.test(slugInput)
   const slugChanged = savedSlug !== null && slugInput !== savedSlug
@@ -443,13 +698,28 @@ function EditorPage() {
             placeholder="제목으로 찾기"
             aria-label="게시물 찾기"
           />
+          {otherBackups.length > 0 && (
+            <section className="editor__group editor__group--backup">
+              <h3 className="editor__group-title">
+                저장하지 않은 작업 <span>{otherBackups.length}</span>
+              </h3>
+              {otherBackups.map((b) => (
+                <button key={b.key} type="button" className="editor__post-item" onClick={() => void selectBackup(b)}>
+                  <span className="title">{b.form.title || b.form.slug}</span>
+                  <span className="date">
+                    {new Date(b.savedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}
+                  </span>
+                </button>
+              ))}
+            </section>
+          )}
           <PostGroup title="초안" posts={drafts} activeSlug={savedSlug ?? undefined} onSelect={selectPost} />
           <PostGroup title="발행됨" posts={published} activeSlug={savedSlug ?? undefined} onSelect={selectPost} />
         </aside>
 
         {form ? (
           <>
-            <div className="editor__paper">
+            <div className="editor__paper" inert={renaming}>
               <input
                 className="editor__title"
                 type="text"
@@ -478,8 +748,8 @@ function EditorPage() {
               </div>
               {mode === 'visual' ? (
                 <RichEditor
-                  key={editorGen}
-                  initialContent={form.content}
+                  key={seed.gen}
+                  initialContent={seed.content}
                   onChange={(content) => updateForm({ content })}
                   assetBase={assetBase}
                   onUploadImages={(files) => void uploadImages(files)}
@@ -497,14 +767,14 @@ function EditorPage() {
               )}
             </div>
 
-            <aside className="editor__settings" aria-label="발행 설정">
+            <aside className="editor__settings" aria-label="발행 설정" inert={renaming}>
               <div className="settings-card">
                 <div className="settings-card__status">
                   <span className={`badge ${form.draft ? 'badge--draft' : 'badge--published'}`}>
                     {form.draft ? '초안' : '발행됨'}
                   </span>
                   <span className={`editor__status${status?.error ? ' error' : ''}`}>
-                    {status?.text ?? (dirty ? '저장되지 않은 변경' : '')}
+                    {statusText}
                   </span>
                 </div>
                 <div className="settings-card__actions">
@@ -529,6 +799,18 @@ function EditorPage() {
                   </button>
                 </div>
                 <p className="settings-card__hint">Ctrl/⌘ + S로 저장 · 초안은 저장소에 올라가지 않습니다</p>
+                {backupState === 'failed' ? (
+                  <p className="settings-card__hint settings-card__hint--warn">
+                    이 브라우저에 임시 저장을 할 수 없습니다. 자주 저장하세요.
+                  </p>
+                ) : (
+                  dirty &&
+                  backupState && (
+                    <p className="settings-card__hint">
+                      임시 저장됨 {new Date(backupState.at).toLocaleTimeString('ko-KR', { hour12: false })}
+                    </p>
+                  )
+                )}
               </div>
 
               <div className="settings-card">
@@ -627,7 +909,18 @@ function EditorPage() {
           </>
         ) : (
           <div className="editor__empty">
-            <p className="editor__empty-title">게시물을 선택하거나 새 글을 써 보세요.</p>
+            <p className="editor__empty-title">
+              {otherBackups.length > 0 ? '저장하지 않은 작업이 있습니다.' : '게시물을 선택하거나 새 글을 써 보세요.'}
+            </p>
+            {otherBackups.length > 0 && (
+              <p className="editor__empty-actions">
+                {otherBackups.slice(0, 3).map((b) => (
+                  <button key={b.key} type="button" className="btn btn--primary" onClick={() => void selectBackup(b)}>
+                    {b.form.title || b.form.slug} 이어서 쓰기
+                  </button>
+                ))}
+              </p>
+            )}
             <p>
               새 글은 <strong>초안</strong>으로 만들어집니다. <strong>발행</strong>한 뒤 <strong>배포</strong>하면 블로그에 공개됩니다.
             </p>
@@ -638,6 +931,28 @@ function EditorPage() {
 
       {draw && form && (
         <DrawComposer api={drawingApi} initialFile={draw.initialFile} onClose={() => setDraw(null)} />
+      )}
+
+      {recovery && (
+        <RecoverDialog
+          backup={recovery.backup}
+          hasFile={recovery.post !== null}
+          fileChanged={recovery.post !== null && recovery.post.version !== recovery.backup.version}
+          busy={busy}
+          onRestore={() => void restoreBackup()}
+          onDiscard={() => void discardBackup()}
+          onCancel={() => setRecovery(null)}
+        />
+      )}
+
+      {conflict && (
+        <ConflictDialog
+          kind={conflict.kind}
+          busy={busy}
+          onOverwrite={() => void save(conflict.overrides, true)}
+          onLoadFile={() => void loadFile()}
+          onCancel={() => setConflict(null)}
+        />
       )}
 
       {deployInfo && (

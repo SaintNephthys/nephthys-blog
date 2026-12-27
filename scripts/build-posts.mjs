@@ -79,7 +79,8 @@ function normalizeDate(value) {
 
 export function parsePostFile(file, dir = CONTENT_DIR) {
   const raw = fs.readFileSync(path.join(dir, file), 'utf8')
-  const { data, content } = matter(raw)
+  // 옵션을 넘기면 gray-matter가 캐시하지 않는다 — 캐시는 읽은 글을 모두 메모리에 남기고, 고친 data도 공유한다
+  const { data, content } = matter(raw, {})
   const slug = file.slice(0, -POST_EXT.length)
   const book =
     data.book && typeof data.book === 'object'

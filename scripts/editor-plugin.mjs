@@ -11,7 +11,10 @@
  *                                    새 slug로 옮기고, 이미지 파일명을 <새 slug>-<원래 이름>으로
  *                                    바꾸고, 모든 게시물의 내부 링크를 갱신
  *                                    → { ok, content(저장된 본문), relinked(링크 갱신된 글 제목),
- *                                        renamedImages(이름이 바뀐 이미지 수) }
+ *                                        renamedImages(이름이 바뀐 이미지 수), version(저장된 파일의 판) }
+ *                                    body.baseVersion은 에디터가 연 파일의 판(새 글은 null). 그 뒤에 파일이
+ *                                    바뀌었으면 409 { conflict: 'changed' | 'missing' | 'exists' }로 멈춘다.
+ *                                    body.force면 확인 없이 덮어쓴다
  *   DELETE /api/posts/:slug          삭제
  *   GET    /api/categories           카테고리 목록 (categories.json + 게시물 파생, 게시물 수 포함)
  *   POST   /api/categories           카테고리 추가 (content/categories.json 기록)
@@ -28,13 +31,14 @@
  *                                    → 가운데 기준 정사각 512px WebP(q85)로 변환해
  *                                    content/profile/avatar.webp에 저장 (SVG는 원본 유지)
  *   DELETE /api/profile              프로필 이미지 삭제 → 기본 이미지로 복귀
- *   GET    /api/deploy/preview       배포 시 공개 상태가 바뀌는 게시물 목록
+ *   GET    /api/deploy/preview       배포 시 공개 상태가 바뀌는 게시물 + 함께 올라가는 파일·커밋 목록
  *   POST   /api/deploy               git add → commit → push (Actions가 배포)
  *   *      /api/agent/*              그래프 작성 창의 AI 채팅 (graph-agent.mjs)
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import matter from 'gray-matter'
 import {
@@ -110,6 +114,30 @@ function findPost(slug) {
   if (fs.existsSync(paths.published))
     return { file: paths.published, dir: CONTENT_DIR, draft: false }
   return null
+}
+
+// ---- 파일의 판(version) -------------------------------------------------------
+// 에디터가 연 뒤에 다른 곳(tokuri build, 다른 탭, git)에서 바뀐 파일을 저장으로 덮어쓰지 않게 한다.
+
+const fileVersion = (file) => createHash('sha1').update(fs.readFileSync(file)).digest('hex')
+
+/** 카테고리 이름 수정으로 서버가 직접 고친 파일의 옛 판 → 새 판. 에디터도 같은 값으로 고치므로 충돌이 아니다 */
+const supersededVersions = new Map()
+
+/** 저장하려는 글이 에디터가 연 그대로인지 확인한다. 아니면 아무것도 바꾸지 않고 409로 멈춘다 */
+function assertUnchanged(slug, baseVersion) {
+  const found = findPost(slug)
+  const stop = (conflict, message) => {
+    throw Object.assign(new Error(message), { status: 409, conflict })
+  }
+  if (baseVersion === null) {
+    if (found) stop('exists', `같은 주소의 글이 이미 있습니다: ${slug} — 주소를 바꿔 저장하세요`)
+    return
+  }
+  if (!found) stop('missing', '이 글의 파일이 없어졌습니다.')
+  let version = baseVersion
+  while (supersededVersions.has(version)) version = supersededVersions.get(version)
+  if (version !== fileVersion(found.file)) stop('changed', '글을 연 뒤에 파일이 다른 곳에서 바뀌었습니다.')
 }
 
 // ---- 게시물 이미지 -----------------------------------------------------------
@@ -363,7 +391,7 @@ function renamePost(from, to) {
     const next = rewritePostLinks(raw, from, to)
     if (next === raw) continue
     fs.writeFileSync(filePath, next)
-    relinked.push(matter(raw).data.title ?? file.slice(0, -POST_EXT.length))
+    relinked.push(matter(raw, {}).data.title ?? file.slice(0, -POST_EXT.length))
     console.log(`[editor] 링크 갱신: ${path.relative(ROOT, filePath)} (${from} → ${to})`)
   }
   console.log(`[editor] 주소 변경: ${from} → ${to}`)
@@ -414,6 +442,8 @@ function renamePostImages(from, to, content) {
 async function savePost(slug, body) {
   assertSlug(slug)
   const renameFrom = body.renameFrom ? String(body.renameFrom) : null
+  // 주소 변경이 파일을 옮기기 전에 확인한다
+  if (body.baseVersion !== undefined && body.force !== true) assertUnchanged(renameFrom ?? slug, body.baseVersion)
   const relinked = renameFrom && renameFrom !== slug ? renamePost(renameFrom, slug) : []
   const data = {
     title: String(body.title ?? '').trim() || slug,
@@ -444,6 +474,7 @@ async function savePost(slug, body) {
   const other = isDraft ? paths.published : paths.draft
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.writeFileSync(target, md)
+  const version = fileVersion(target)
   // 공개 상태가 바뀌면 반대편 디렉터리의 파일을 제거해 "이동" 시맨틱을 유지
   if (fs.existsSync(other)) fs.rmSync(other)
   // 이미지 디렉터리도 md와 같은 편(커밋 대상/격리 영역)에 있도록 이동
@@ -452,7 +483,7 @@ async function savePost(slug, body) {
   pruneImages(slug, content)
   await buildPosts()
   syncCategories()
-  return { content, relinked, renamedImages }
+  return { content, relinked, renamedImages, version }
 }
 
 /** content/posts에 남아 있는 draft: true 파일을 drafts 디렉터리로 이동 (서버 시작 시 1회) */
@@ -506,12 +537,16 @@ function allPostEntries() {
 function renameCategory(from, to) {
   for (const { dir, file } of allPostEntries()) {
     const raw = fs.readFileSync(path.join(dir, file), 'utf8')
-    const { data, content } = matter(raw)
+    const { data, content } = matter(raw, {})
     if (data.category !== from) continue
     data.category = to
     // gray-matter는 따옴표 없는 날짜를 Date 객체로 파싱하므로 YYYY-MM-DD 문자열로 되돌린다
     if (data.date instanceof Date) data.date = data.date.toISOString().slice(0, 10)
+    const before = fileVersion(path.join(dir, file))
     fs.writeFileSync(path.join(dir, file), matter.stringify(content, data))
+    const after = fileVersion(path.join(dir, file))
+    supersededVersions.delete(after) // 이름을 되돌리면 옛 판이 다시 현재 판이 된다
+    if (after !== before) supersededVersions.set(before, after)
   }
   writeCategoryFile(readCategoryNames().map((n) => (n === from ? to : n)))
 }
@@ -578,7 +613,7 @@ async function resolveBaseRef() {
 async function readPostAtRef(ref, file) {
   try {
     const raw = await git('show', `${ref}:content/posts/${file}`)
-    const { data } = matter(raw)
+    const { data } = matter(raw, {})
     return { raw, draft: data.draft === true, title: data.title ?? file }
   } catch {
     return null
@@ -589,6 +624,24 @@ async function readPostAtRef(ref, file) {
 const slugOf = (file) => file.replace(/\.(html|md)$/, '')
 
 /** 배포 기준(ref) 대비 현재 작업 트리의 게시물 공개 상태 변화를 계산 */
+/** 배포가 커밋하는 파일 — content 전체 + content 밖에서 이미 스테이징된 파일(git commit이 함께 싣는다) */
+async function deployFiles() {
+  const entries = (await git('status', '--porcelain=v1', '-z', '--untracked-files=all')).split('\0')
+  const files = []
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]
+    if (!entry) continue
+    const [index, tree] = entry
+    const file = entry.slice(3)
+    if (index === 'R' || index === 'C') i++ // 다음 항목은 옛 이름
+    if (!file.startsWith('content/') && ' ?!'.includes(index)) continue
+    const codes = index + tree
+    const change = /[?A]/.test(codes) ? 'add' : codes.includes('D') ? 'delete' : codes.includes('R') ? 'rename' : 'modify'
+    files.push({ path: file, change })
+  }
+  return files
+}
+
 async function deployPreview() {
   const baseRef = await resolveBaseRef()
   const current = new Map(listPostFiles().map((file) => [slugOf(file), { file, post: parsePostFile(file) }]))
@@ -596,8 +649,9 @@ async function deployPreview() {
   const baseFiles = new Map()
   if (baseRef) {
     try {
-      const out = await git('ls-tree', '-r', '--name-only', baseRef, '--', 'content/posts')
-      for (const p of out.split('\n').filter(Boolean)) {
+      // -z가 없으면 git이 한글 파일명을 이스케이프해 기존 글이 새 글로 보인다
+      const out = await git('ls-tree', '-r', '-z', '--name-only', baseRef, '--', 'content/posts')
+      for (const p of out.split('\0').filter(Boolean)) {
         const file = path.basename(p)
         if (/\.(html|md)$/.test(file)) baseFiles.set(slugOf(file), file)
       }
@@ -651,9 +705,10 @@ async function deployPreview() {
   // 게시물 외 사이트 설정 변경 (커밋에 함께 실린다)
   if ((await git('status', '--porcelain', '--', 'content/profile')).trim()) result.site.push('프로필 이미지')
 
-  // 이미지·카테고리 변경도 감지하도록 content 전체를 본다 (drafts는 gitignore라 제외됨)
-  const status = (await git('status', '--porcelain', '--', 'content')).trim()
-  return { ...result, hasChanges: status.length > 0 }
+  const files = await deployFiles()
+  // 이미 커밋했지만 아직 올리지 않은 것도 이번 push에 실린다
+  const commits = baseRef ? (await git('log', '--format=%s', `${baseRef}..HEAD`)).split('\n').filter(Boolean) : []
+  return { ...result, files, commits }
 }
 
 async function deploy(message) {
@@ -699,6 +754,7 @@ async function handleRequest(server, req, res) {
       return sendJson(res, 200, {
         ...parsePostFile(`${slug}${POST_EXT}`, found.dir),
         draft: found.draft,
+        version: fileVersion(found.file),
       })
     }
     if (req.method === 'PUT' && slug) {
@@ -838,7 +894,7 @@ export function editorApiPlugin() {
       server.middlewares.use((req, res, next) => {
         if (!req.url?.startsWith('/api/')) return next()
         handleRequest(server, req, res).catch((err) => {
-          sendJson(res, err.status ?? 500, { error: err.message })
+          sendJson(res, err.status ?? 500, { error: err.message, conflict: err.conflict })
         })
       })
 
