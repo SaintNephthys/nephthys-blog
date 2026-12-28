@@ -10,6 +10,7 @@
     "build:posts": "node scripts/build-posts.mjs",
     "lint": "eslint .",
     "test:graph": "node --test scripts/test-graph.mjs scripts/test-graph-agent.mjs",
+    "test:scenes": "node --test scripts/test-scene-tracking.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

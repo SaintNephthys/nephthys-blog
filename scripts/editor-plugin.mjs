@@ -58,6 +58,7 @@ import {
 } from './build-posts.mjs'
 import { handleAgentRequest } from './graph-agent.mjs'
 import { referencedImages, renameImageRefs } from './post-html.mjs'
+import { applySceneTracking, planSceneTracking } from './scene-tracking.mjs'
 
 const execFileAsync = promisify(execFile)
 const ROOT = path.resolve(CONTENT_DIR, '..', '..')
@@ -483,7 +484,19 @@ async function savePost(slug, body) {
   pruneImages(slug, content)
   await buildPosts()
   syncCategories()
+  await trackScenes()
   return { content, relinked, renamedImages, version }
+}
+
+/** 글의 공개 상태에 맞춰 장면 코드를 git 추적에 넣거나 뺀다. 실패해도 저장은 유지한다(배포가 다시 맞춘다) */
+async function trackScenes() {
+  try {
+    const { add, remove } = await applySceneTracking(ROOT)
+    for (const file of add) console.log(`[editor] 장면 추적 시작(공개 글이 사용): ${file}`)
+    for (const file of remove) console.log(`[editor] 장면 추적 해제(초안만 사용): ${file}`)
+  } catch (err) {
+    console.error('[editor] 장면 추적 갱신 실패:', err.message)
+  }
 }
 
 /** content/posts에 남아 있는 draft: true 파일을 drafts 디렉터리로 이동 (서버 시작 시 1회) */
@@ -639,7 +652,14 @@ async function deployFiles() {
     const change = /[?A]/.test(codes) ? 'add' : codes.includes('D') ? 'delete' : codes.includes('R') ? 'rename' : 'modify'
     files.push({ path: file, change })
   }
-  return files
+  // 배포 직전에 추적에 넣거나 뺄 장면 코드도 보여 준다
+  const { add, remove } = await planSceneTracking(ROOT)
+  const planned = new Set([...add, ...remove])
+  return [
+    ...files.filter((f) => !planned.has(f.path)),
+    ...add.map((path) => ({ path, change: 'add' })),
+    ...remove.map((path) => ({ path, change: 'delete' })),
+  ]
 }
 
 async function deployPreview() {
@@ -713,6 +733,9 @@ async function deployPreview() {
 
 async function deploy(message) {
   const log = []
+  // 초안이 커밋에 섞이지 않도록 먼저 격리한다. 장면 추적을 맞추지 못하면 배포를 멈춘다
+  relocateDrafts()
+  await applySceneTracking(ROOT)
   // 커밋 전에 공개 게시물의 미참조 이미지를 정리 (저장소에 고아 이미지가 올라가지 않도록)
   for (const file of listPostFiles()) {
     const post = parsePostFile(file)
@@ -875,6 +898,7 @@ export function editorApiPlugin() {
       relocateDrafts() // content/posts에 남은 draft를 gitignore 디렉터리로 격리
       syncCategories()
       buildPosts().catch((err) => console.error('[editor] 빌드 실패:', err.message))
+      trackScenes()
       // 에디터 밖에서 게시물 파일을 직접 수정해도 public/posts가 갱신되도록 감시.
       // 저장 한 번에 fs 이벤트가 연달아 오므로 디바운스로 모아 한 번만 재빌드하고,
       // 재빌드 실패가 dev 서버 프로세스를 죽이지 않도록 격리한다.
@@ -887,6 +911,7 @@ export function editorApiPlugin() {
         rebuildTimer = setTimeout(() => {
           buildPosts()
             .then(() => syncCategories())
+            .then(() => trackScenes())
             .catch((err) => console.error('[editor] 재빌드 실패:', err.message))
         }, 100)
       })
