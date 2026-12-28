@@ -560,12 +560,23 @@
 .scenedlg__new {
   width: 100%;
   height: 1.9rem;
-  margin-bottom: 0.6rem;
+  margin-bottom: 0.4rem;
   font-size: 0.8125rem;
 }
 
 .scenedlg__list strong {
   overflow-wrap: anywhere;
+}
+
+/* 이전 스크립트 — '글 제목/스크립트'를 한 줄 글처럼 잇는다 */
+.scenedlg__list .scenedlg__path {
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.scenedlg__list .scenedlg__path > * {
+  display: inline;
+  font-size: 0.8125rem;
 }
 
 .scenedlg__scenes {
@@ -610,15 +621,16 @@
   border-right: 1px solid var(--border);
 }
 
-/* 줄 번호와 편집 칸은 같은 글꼴·줄 높이를 써야 줄이 맞는다 */
+/* 줄 번호, 구문 색을 입힌 글자, 편집 칸은 같은 글꼴·줄 높이를 써야 줄과 글자가 맞는다 */
 .scenedlg__editor {
   flex: 1;
   min-height: 0;
   display: flex;
+  align-items: flex-start;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-m);
   background: var(--code-bg);
-  overflow: hidden;
+  overflow: auto;
 }
 
 .scenedlg__editor:focus-within {
@@ -629,31 +641,69 @@
 .scenedlg__editor pre,
 .scenedlg__editor textarea {
   margin: 0;
-  padding: 0.6rem 0.6rem 2rem;
+  padding: 0.6rem 0.75rem;
   border: 0;
   background: none;
   font-family: var(--font-mono);
   font-size: 0.78rem;
+  font-variant-ligatures: none;
   line-height: 1.25rem;
+  letter-spacing: normal;
   tab-size: 2;
+  white-space: pre;
+  overflow-wrap: normal;
 }
 
-.scenedlg__editor pre {
+/* 옆으로 넘겨도 줄 번호는 남는다 */
+.scenedlg__editor .scenedlg__lines {
+  position: sticky;
+  left: 0;
+  z-index: 1;
   flex: none;
-  overflow: hidden;
+  min-height: 100%;
   border-right: 1px solid var(--border);
+  background: var(--code-bg);
   color: var(--text-faint);
   text-align: right;
   user-select: none;
 }
 
-.scenedlg__editor textarea {
-  flex: 1;
+/* 편집 칸을 글자 위에 겹치고 함께 넘긴다 — 크기는 글자가 정한다 */
+.scenedlg__text {
+  flex: 1 0 auto;
+  min-height: 100%;
+  display: grid;
+}
+
+.scenedlg__text > * {
+  grid-area: 1 / 1;
+}
+
+.scenedlg__text pre {
+  color: var(--text);
+  pointer-events: none;
+}
+
+/* 굵기와 기울임이 다르면 글자 폭이 달라져 커서와 어긋난다 */
+.scenedlg__text pre span {
+  font-weight: inherit;
+  font-style: inherit;
+}
+
+.scenedlg__text textarea {
+  width: 100%;
   min-width: 0;
-  color: var(--heading);
-  white-space: pre;
+  height: 100%;
+  color: transparent;
+  caret-color: var(--heading);
   resize: none;
   outline: none;
+  overflow: hidden;
+}
+
+.scenedlg__text textarea::selection {
+  background: rgba(9, 105, 218, 0.22);
+  color: transparent;
 }
 
 .scenedlg__side h4 span {

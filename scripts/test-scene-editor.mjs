@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { applyAnswer, buildScenePrompt, generateScene, pickSections } from './scene-agent.mjs'
-import { buildScenes, importedFiles, listScenes, previewScene, readScene, scenePath, scenesIn, stalePosts } from './scene-editor.mjs'
+import { buildScenes, importedFiles, listScenes, listScripts, previewScene, readScene, scenePath, scenesIn, stalePosts } from './scene-editor.mjs'
 
 const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scene-test-')))
 const root = path.join(top, 'blog')
@@ -83,6 +83,15 @@ test('장면: 스크립트의 장면과 설명, 불러오는 공용 코드를 �
   assert.deepEqual(listScenes(root).map((f) => [f.file, f.scenes.length]), [['a.ts', 2], ['lib/helper.ts', 0]])
   assert.deepEqual(importedFiles(root, 'a.ts', A).map((f) => f.file), ['lib/helper.ts'])
   for (const bad of ['../a.ts', '/etc/a.ts', 'a.js', 'lib/../../a.ts', '', undefined]) assert.throws(() => scenePath(root, bad), /파일 이름/)
+})
+
+test('장면: 스크립트마다 그 장면을 쓰는 글을 최근 글부터 알려 준다', () => {
+  write('content/posts/old.html', post('B', "date: '2026-01-01'\n"))
+  write('content/posts/new.html', post('A', "date: '2026-02-01'\n"))
+  const [a, helper] = listScripts(root)
+  assert.deepEqual(a.posts.map((p) => p.slug), ['new', 'old', 'one', 'two'])
+  assert.equal(a.posts[0].title, '제목 A')
+  assert.deepEqual(helper.posts, [])
 })
 
 test('장면: 미리보기는 고친 스크립트로 만들고 프로젝트에는 아무것도 쓰지 않는다', async () => {

@@ -28,6 +28,43 @@ export function normalizeCodeLang(lang: string | null | undefined): string {
 
 const lowlight = createLowlight(common)
 
+type HighlightNode = ReturnType<typeof lowlight.highlight>['children'][number]
+
+function highlightDom(node: HighlightNode): Node {
+  if (node.type !== 'element') return document.createTextNode(node.type === 'text' ? node.value : '')
+  const el = document.createElement('span')
+  el.className = [node.properties.className ?? []].flat().join(' ')
+  el.append(...(node.children as HighlightNode[]).map(highlightDom))
+  return el
+}
+
+/** 요소마다 지금 그려 둔 조각 — 다음에 달라진 곳만 찾는다 */
+const painted = new WeakMap<HTMLElement, string[]>()
+
+/**
+ * host에 구문 색 클래스(.hljs-*)를 붙인 코드를 그린다. 글의 코드 블록과 같은 규칙을 쓴다.
+ * 긴 스크립트도 입력에 늦지 않도록, 앞뒤로 같은 조각은 두고 가운데 달라진 조각만 바꾼다.
+ * host의 내용은 이 함수만 바꿔야 한다.
+ */
+export function paintCode(host: HTMLElement, code: string, lang: string): void {
+  // 마지막 줄이 비어 있어도 한 줄 높이를 차지하도록 줄바꿈을 하나 더 넣는다
+  const nodes: HighlightNode[] = [...lowlight.highlight(lang, code).children, { type: 'text', value: '\n' }]
+  const next = nodes.map((n) => JSON.stringify(n))
+  const old = painted.get(host) ?? []
+  let head = 0
+  while (head < old.length && head < next.length && old[head] === next[head]) head += 1
+  let tail = 0
+  while (tail < old.length - head && tail < next.length - head && old[old.length - 1 - tail] === next[next.length - 1 - tail]) tail += 1
+  const range = document.createRange()
+  range.setStart(host, head)
+  range.setEnd(host, old.length - tail)
+  range.deleteContents()
+  const middle = document.createDocumentFragment()
+  middle.append(...nodes.slice(head, next.length - tail).map(highlightDom))
+  host.insertBefore(middle, host.childNodes[head] ?? null)
+  painted.set(host, next)
+}
+
 /** 선택 영역이 한 코드 블록 안에 있으면 코드 텍스트와 그 안의 오프셋, 아니면 null */
 function codeContext(state: EditorState) {
   const { $from, $to, empty } = state.selection

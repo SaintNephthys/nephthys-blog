@@ -320,6 +320,8 @@ export interface SceneFile {
   /** content/scenes 기준 경로 */
   file: string
   scenes: { name: string; line: number; description: string }[]
+  /** 저장된 글(초안 포함) 가운데 이 스크립트의 장면을 쓰는 글 — 최근 글부터 */
+  posts: { slug: string; title: string }[]
 }
 
 /** 그림을 정하는 태그 속성 */

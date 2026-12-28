@@ -10,7 +10,7 @@ import { CodeBlock } from './codeBlock'
 import { RichEditorContext, type RichEditorEnv } from './context'
 import { GraphNode, MathBlock, MathInline, PostImage } from './nodes'
 import RichToolbar from './RichToolbar'
-import { applyScenes, sceneTags, TokuriScene, type SceneUse } from './tokuriNode'
+import { applyScenes, placedScenes, TokuriScene, type PlacedScene } from './tokuriNode'
 
 export interface RichEditorHandle {
   /** 커서 위치에 이미지(게시물 이미지 디렉터리 기준 파일명) 삽입 */
@@ -51,7 +51,7 @@ function RichEditor({
     apply: (spec: string) => void
   } | null>(null)
   // 애니메이션 작성 창 — target이 있으면 그 장면을 고치고, 없으면 커서 자리에 넣는다
-  const [sceneDlg, setSceneDlg] = useState<{ target: { pos: number; use: SceneUse } | null } | null>(null)
+  const [sceneDlg, setSceneDlg] = useState<{ target: PlacedScene | null } | null>(null)
 
   // useEditor 옵션은 생성 시점에 고정되므로 콜백은 ref로 최신값을 참조한다
   const onChangeRef = useRef(onChange)
@@ -74,7 +74,7 @@ function RichEditor({
       MathInline,
       MathBlock,
       GraphNode,
-      TokuriScene.configure({ onEdit: (pos, use) => setSceneDlg({ target: { pos, use } }) }),
+      TokuriScene.configure({ onEdit: (target) => setSceneDlg({ target }) }),
       Placeholder.configure({ placeholder: '내용을 입력하세요…  (이미지는 붙여넣기·끌어다 놓기로 추가)' }),
     ],
     content: initialContent,
@@ -149,10 +149,10 @@ function RichEditor({
       )}
       {sceneDlg && (
         <SceneComposer
-          initial={sceneDlg.target?.use ?? null}
+          initial={sceneDlg.target}
           postSlug={postSlug}
-          postScenes={() => sceneTags(editor)}
-          onApply={(use, built) => applyScenes(editor, sceneDlg.target?.pos ?? null, use, built)}
+          postScenes={() => placedScenes(editor)}
+          onApply={(pos, use, built) => applyScenes(editor, pos, use, built)}
           onClose={() => setSceneDlg(null)}
         />
       )}

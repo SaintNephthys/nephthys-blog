@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ApiError,
@@ -14,13 +14,15 @@ import {
   type SceneTag,
 } from '../../lib/editorApi'
 import AgentChat, { type AgentChatLabels } from './AgentChat'
+import { paintCode } from './rich/codeBlock'
 import { backspaceEdit, enterEdit, shiftLines, tabEdit, typeEdit, type CodeEdit } from './rich/codeIndent'
-import { sceneElement, type SceneUse } from './rich/tokuriNode'
+import { sceneElement, type PlacedScene, type SceneUse } from './rich/tokuriNode'
 import { useBackdropClose } from './useBackdropClose'
 
 /**
  * 애니메이션(Tokuri 장면) 작성 창 — |스크립트와 장면 목록|스크립트 편집|미리보기와 검사 결과|(AI 채팅)|.
  *
+ * 목록에는 지금 글이 쓰는 스크립트만 보인다. 이전에 쓴 것은 '이전 스크립트 찾기'를 눌러 '글 제목/스크립트' 목록에서 연다.
  * 고친 스크립트는 저장하지 않은 채 서버(scripts/scene-editor.mjs)의 임시 폴더에서 실행해 미리 보여 준다.
  * '빌드하고 적용'을 누르면 검사를 통과했을 때만 content/scenes에 저장하고, 만든 그림과 재생 데이터를 글의 장면에 넣는다.
  * 한 스크립트를 여러 글이 쓸 수 있으므로, 적용한 뒤 그림이 옛것이 된 다른 글을 찾아 다시 만들지 묻는다.
@@ -121,14 +123,14 @@ const problemText = (problems: SceneProblem[], file: string) =>
     .join('\n')
 
 interface SceneComposerProps {
-  /** 고칠 장면 — null이면 새로 넣는다 */
-  initial: SceneUse | null
+  /** 고칠 장면과 그 자리 — null이면 새로 넣는다 */
+  initial: PlacedScene | null
   /** 열려 있는 글의 주소. 저장하지 않은 새 글은 null */
   postSlug: string | null
-  /** 지금 글에 있는 장면들 — 같은 스크립트가 바뀌면 함께 다시 만든다 */
-  postScenes: () => SceneTag[]
-  /** 만든 장면을 글에 넣는다. built의 첫 항목이 use의 그림이다 */
-  onApply: (use: SceneUse, built: { tag: SceneTag; html: string }[]) => void
+  /** 지금 글에 있는 장면들 — 목록에 보여 주고, 같은 스크립트가 바뀌면 함께 다시 만든다 */
+  postScenes: () => PlacedScene[]
+  /** 만든 장면을 pos의 장면과 바꾼다(null이면 커서 자리에 넣는다). built의 첫 항목이 use의 그림이다 */
+  onApply: (pos: number | null, use: SceneUse, built: { tag: SceneTag; html: string }[]) => void
   onClose: () => void
 }
 
@@ -136,7 +138,13 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
   const [files, setFiles] = useState<SceneFile[] | null>(null)
   const [open, setOpen] = useState<OpenFile | null>(null)
   const [code, setCode] = useState('')
-  const [use, setUse] = useState<SceneUse>(initial ?? NEW_USE)
+  const [use, setUse] = useState<SceneUse>(initial?.use ?? NEW_USE)
+  // 창이 열려 있는 동안 글은 바뀌지 않는다
+  const [placed] = useState(postScenes)
+  /** 바꿀 장면의 자리 */
+  const [pos, setPos] = useState<number | null>(initial?.pos ?? null)
+  /** 왼쪽 목록 — 지금 글의 스크립트, 또는 이전에 쓴 스크립트 찾기 */
+  const [finding, setFinding] = useState(false)
   const [query, setQuery] = useState('')
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
   /** 마지막 실행 — 무엇을 실행한 결과인지 함께 둔다 */
@@ -151,7 +159,8 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
   const [chatMounted, setChatMounted] = useState(chatOpen)
 
   const codeRef = useRef<HTMLTextAreaElement>(null)
-  const gutterRef = useRef<HTMLPreElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const paintRef = useRef<HTMLPreElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   /** 연 뒤에 옮겨 갈 줄 */
   const pendingLine = useRef<number | null>(null)
@@ -174,6 +183,18 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
     return list
   }
 
+  /**
+   * 장면을 고른다. 고치는 중에 글의 다른 장면을 고르면 그 장면을 고치는 것으로 바꾸고,
+   * 글에 없는 장면을 고르면 처음에 연 장면을 그것으로 바꾼다.
+   */
+  const chooseScene = (name: string) => {
+    const other = initial && name !== initial.use.name ? placed.find((p) => p.use.name === name) : null
+    if (other) setUse(other.use)
+    else if (initial && name === initial.use.name) setUse(initial.use)
+    else setUse((prev) => ({ ...prev, name }))
+    setPos((other ?? initial)?.pos ?? null)
+  }
+
   const load = async (target: string, scene?: string) => {
     try {
       const { code: text, version } = await getSceneFile(target)
@@ -181,7 +202,8 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
       setOpen({ file: target, version, saved: text })
       setCode(text)
       setMessage(null)
-      if (scene) setUse((prev) => ({ ...prev, name: scene }))
+      setFinding(false)
+      if (scene) chooseScene(scene)
     } catch (err) {
       setMessage({ text: (err as Error).message, error: true })
     }
@@ -192,9 +214,9 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
     try {
       const list = await refreshFiles()
       if (!initial) return
-      const owner = list.find((f) => f.scenes.some((s) => s.name === initial.name))
-      if (owner) await load(owner.file, initial.name)
-      else setMessage({ text: `"${initial.name}" 장면의 스크립트를 찾을 수 없습니다.`, error: true })
+      const owner = list.find((f) => f.scenes.some((s) => s.name === initial.use.name))
+      if (owner) await load(owner.file, initial.use.name)
+      else setMessage({ text: `"${initial.use.name}" 장면의 스크립트를 찾을 수 없습니다.`, error: true })
     } catch (err) {
       setMessage({ text: (err as Error).message, error: true })
     }
@@ -228,6 +250,11 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
     }
   }, [file, code, use.name, use.background, runKey])
 
+  // 구문 색 — 편집 칸의 글자는 투명하고, 같은 자리에 겹친 이 글자가 보인다. 입력과 어긋나 보이지 않게 그리기 전에 바꾼다
+  useLayoutEffect(() => {
+    if (paintRef.current) paintCode(paintRef.current, code, 'typescript')
+  }, [code, file])
+
   // 미리보기 — 같은 장면을 고친 것이면 보던 시각부터 이어서 보여 준다
   useEffect(() => {
     const stage = stageRef.current
@@ -245,13 +272,14 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
 
   const goToLine = (line: number) => {
     const el = codeRef.current
-    if (!el) return
+    const box = scrollRef.current
+    if (!el || !box) return
     const lines = el.value.split('\n')
     const start = lines.slice(0, line - 1).reduce((sum, l) => sum + l.length + 1, 0)
     el.focus({ preventScroll: true })
     el.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0))
-    el.scrollTop = Math.max(0, line - 4) * parseFloat(getComputedStyle(el).lineHeight)
-    el.scrollLeft = 0
+    box.scrollTop = Math.max(0, line - 4) * parseFloat(getComputedStyle(el).lineHeight)
+    box.scrollLeft = 0
   }
   const goToLineRef = useRef(goToLine)
   useEffect(() => {
@@ -279,8 +307,9 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
       if (confirmDiscard()) void load(target, scene)
       return
     }
+    setFinding(false)
     if (!scene) return
-    setUse((prev) => ({ ...prev, name: scene }))
+    chooseScene(scene)
     const line = live.find((s) => s.name === scene)?.line
     if (line) goToLine(line)
   }
@@ -297,7 +326,8 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
       const name = sceneNameFor(answer, new Set(files.flatMap((f) => f.scenes.map((s) => s.name))))
       setOpen({ file: target, version: null, saved: '' })
       setCode(template(name))
-      setUse((prev) => ({ ...prev, name }))
+      setFinding(false)
+      chooseScene(name)
       setMessage(null)
     }
   }
@@ -307,14 +337,17 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
     const names = scenesIn(next).map((s) => s.name)
     const lost = live.some((s) => s.name === use.name) || !use.name
     setCode(next)
-    if (lost && names.length > 0 && !names.includes(use.name)) setUse((prev) => ({ ...prev, name: names[0] }))
+    if (lost && names.length > 0 && !names.includes(use.name)) chooseScene(names[0])
   }
 
   const build = async (force = false): Promise<void> => {
     if (!open || !use.name || building) return
     const target: SceneTag = { name: use.name, background: use.background }
-    const same = (t: SceneTag) => t.name === target.name && t.background === target.background
-    const tags = [target, ...postScenes().filter((t) => !same(t))]
+    // 같은 그림은 한 번만 만든다
+    const keyOf = (t: SceneTag) => `${t.name}|${t.background}`
+    const others = new Map(placed.map((p) => [keyOf(p.use), { name: p.use.name, background: p.use.background }]))
+    others.delete(keyOf(target))
+    const tags: SceneTag[] = [target, ...others.values()]
     setBuilding(true)
     setMessage({ text: '빌드하는 중…' })
     try {
@@ -324,7 +357,7 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
         setMessage({ text: '오류가 있어 빌드하지 않았습니다. 아무것도 저장하지 않았습니다.', error: true })
         return
       }
-      onApply(use, tags.flatMap((tag, i) => (result.built[i] ? [{ tag, html: result.built[i] }] : [])))
+      onApply(pos, use, tags.flatMap((tag, i) => (result.built[i] ? [{ tag, html: result.built[i] }] : [])))
       const changed = code !== open.saved
       setOpen({ ...open, version: result.version, saved: code })
       if (!changed) return onClose()
@@ -406,14 +439,51 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
     }
   }
 
-  const q = query.trim().toLowerCase()
-  const listed = (files ?? []).map((f) => (f.file === file ? { ...f, scenes: live.map((s) => ({ ...s, description: f.scenes.find((o) => o.name === s.name)?.description ?? '' })) } : f))
+  const inPost = new Set(placed.map((p) => p.use.name))
+  // 저장하지 않은 새 스크립트도 보이고, 열린 스크립트의 장면은 편집 중인 내용을 따른다
+  const all: SceneFile[] = (files ?? []).map((f) => (f.file === file ? { ...f, scenes: live.map((s) => ({ ...s, description: '' })) } : f))
   if (file && files && !files.some((f) => f.file === file)) {
-    listed.unshift({ file, scenes: live.map((s) => ({ ...s, description: '' })) })
+    all.unshift({ file, scenes: live.map((s) => ({ ...s, description: '' })), posts: [] })
   }
-  const matches = (s: SceneFile['scenes'][number]) => `${s.name} ${s.description}`.toLowerCase().includes(q)
-  const visible = q ? listed.filter((f) => f.file.toLowerCase().includes(q) || f.scenes.some(matches)) : listed
-  const exists = listed.some((f) => f.scenes.some((s) => s.name === use.name))
+  const current = all.filter((f) => f.file === file || f.scenes.some((s) => inPost.has(s.name)))
+  const exists = all.some((f) => f.scenes.some((s) => s.name === use.name))
+
+  // 이전에 쓴 스크립트 — 여러 글이 쓰면 글마다 한 줄. 최근 글, 글 없음, 공용 코드 순서
+  const q = query.trim().toLowerCase()
+  const order = new Map((files ?? []).flatMap((f) => f.posts).map((p, i) => [p.slug, i]))
+  const earlier = (finding ? (files ?? []) : [])
+    .flatMap((f) => {
+      const shared = f.scenes.length === 0
+      const posts = f.posts.filter((p) => p.slug !== postSlug)
+      const rows = posts.map((p) => ({ f, group: p.title, rank: order.get(p.slug) ?? 0 }))
+      if (shared) rows.push({ f, group: '공용 코드', rank: Infinity })
+      else if (f.posts.length === 0) rows.push({ f, group: '글 없음', rank: order.size })
+      return rows
+    })
+    .map((row) => {
+      const label = `${row.group}/${row.f.file.replace(/^lib\//, '')}`
+      const scenes = q ? row.f.scenes.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(q)) : []
+      return { ...row, label, scenes, hit: label.toLowerCase().includes(q) || scenes.length > 0 }
+    })
+    .filter((row) => row.hit)
+    .sort((a, b) => a.rank - b.rank)
+  const sceneButtons = (target: string, scenes: SceneFile['scenes']) =>
+    scenes.length > 0 && (
+      <ul className="scenedlg__scenes">
+        {scenes.map((s) => (
+          <li key={s.name}>
+            <button
+              type="button"
+              title={s.description || undefined}
+              aria-pressed={target === file && s.name === use.name}
+              onClick={() => pickScene(target, s.name)}
+            >
+              {s.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+    )
   const flag = (key: 'loop' | 'controls' | 'paused', label: string) => (
     <label>
       <input type="checkbox" checked={use[key]} onChange={(e) => setUse({ ...use, [key]: e.target.checked })} />
@@ -468,77 +538,94 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
 
         <div className="graphdlg__cols">
           <section className="graphdlg__col scenedlg__list" inert={building}>
-            <h4>스크립트</h4>
-            <input
-              className="scenedlg__search"
-              type="search"
-              value={query}
-              placeholder="장면 이름, 설명으로 찾기"
-              aria-label="장면 찾기"
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <button type="button" className="btn scenedlg__new" disabled={!files} onClick={createFile}>
-              + 새 스크립트
-            </button>
-            {visible.map((f) => (
-              <div key={f.file}>
-                <button
-                  type="button"
-                  className={f.file === file ? 'graphdlg__item graphdlg__item--on' : 'graphdlg__item'}
-                  onClick={() => pickScene(f.file, f.file === file ? undefined : f.scenes[0]?.name)}
-                >
-                  <strong>
-                    {f.file}
-                    {f.file === file && dirty && ' *'}
-                  </strong>
-                  <span>{f.scenes.length > 0 ? `장면 ${f.scenes.length}개` : '공용 코드'}</span>
+            <h4>{finding ? '이전 스크립트' : '이 글의 스크립트'}</h4>
+            {finding ? (
+              <>
+                <button type="button" className="btn scenedlg__new" onClick={() => setFinding(false)}>
+                  ← 이 글의 스크립트
                 </button>
-                {(f.file === file || q) && (
-                  <ul className="scenedlg__scenes">
-                    {f.scenes
-                      .filter((s) => !q || f.file === file || matches(s))
-                      .map((s) => (
-                        <li key={s.name}>
-                          <button
-                            type="button"
-                            title={s.description}
-                            aria-pressed={s.name === use.name}
-                            onClick={() => pickScene(f.file, s.name)}
-                          >
-                            {s.name}
-                          </button>
-                        </li>
-                      ))}
-                  </ul>
+                <input
+                  className="scenedlg__search"
+                  type="search"
+                  value={query}
+                  placeholder="글 제목, 장면으로 찾기"
+                  aria-label="이전 스크립트 찾기"
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {earlier.map(({ f, group, label, scenes }) => (
+                  <div key={`${group}|${f.file}`}>
+                    <button
+                      type="button"
+                      className="graphdlg__item scenedlg__path"
+                      title={label}
+                      onClick={() => pickScene(f.file, f.file === file ? undefined : (scenes[0] ?? f.scenes[0])?.name)}
+                    >
+                      <span>{group}/</span>
+                      <strong>{f.file.replace(/^lib\//, '')}</strong>
+                    </button>
+                    {sceneButtons(f.file, scenes)}
+                  </div>
+                ))}
+                {files && earlier.length === 0 && (
+                  <p className="scenedlg__none">{q ? '찾는 스크립트가 없습니다.' : '이전에 쓴 스크립트가 없습니다.'}</p>
                 )}
-              </div>
-            ))}
-            {files && visible.length === 0 && <p className="scenedlg__none">찾는 장면이 없습니다.</p>}
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn scenedlg__new" disabled={!files} onClick={createFile}>
+                  + 새 스크립트
+                </button>
+                <button type="button" className="btn scenedlg__new" disabled={!files} onClick={() => setFinding(true)}>
+                  이전 스크립트 찾기
+                </button>
+                {current.map((f) => (
+                  <div key={f.file}>
+                    <button
+                      type="button"
+                      className={f.file === file ? 'graphdlg__item graphdlg__item--on' : 'graphdlg__item'}
+                      onClick={() =>
+                        pickScene(f.file, f.file === file ? undefined : f.scenes.find((s) => inPost.has(s.name))?.name)
+                      }
+                    >
+                      <strong>
+                        {f.file}
+                        {f.file === file && dirty && ' *'}
+                      </strong>
+                      <span>{f.scenes.length > 0 ? `장면 ${f.scenes.length}개` : '공용 코드'}</span>
+                    </button>
+                    {f.file === file && sceneButtons(f.file, f.scenes)}
+                  </div>
+                ))}
+                {files && current.length === 0 && (
+                  <p className="scenedlg__none">이 글에는 애니메이션이 없습니다. 새로 만들거나 이전 스크립트를 찾아보세요.</p>
+                )}
+              </>
+            )}
           </section>
 
           <section className="graphdlg__col graphdlg__col--dsl scenedlg__code">
             <h4>{file ? `content/scenes/${file}` : '스크립트 편집'}</h4>
             {file ? (
-              <div className="scenedlg__editor">
-                <pre ref={gutterRef} aria-hidden="true">
+              <div className="scenedlg__editor" ref={scrollRef}>
+                <pre className="scenedlg__lines" aria-hidden="true">
                   {gutter}
                 </pre>
-                <textarea
-                  ref={codeRef}
-                  value={code}
-                  wrap="off"
-                  spellCheck={false}
-                  readOnly={building}
-                  aria-label="장면 스크립트"
-                  onChange={(e) => {
-                    setCode(e.target.value)
-                    if (!building) setMessage(null)
-                  }}
-                  onKeyDown={onCodeKey}
-                  onScroll={(e) => {
-                    if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop
-                  }}
-                />
+                <div className="scenedlg__text">
+                  <pre ref={paintRef} aria-hidden="true" />
+                  <textarea
+                    ref={codeRef}
+                    value={code}
+                    wrap="off"
+                    spellCheck={false}
+                    readOnly={building}
+                    aria-label="장면 스크립트"
+                    onChange={(e) => {
+                      setCode(e.target.value)
+                      if (!building) setMessage(null)
+                    }}
+                    onKeyDown={onCodeKey}
+                  />
+                </div>
               </div>
             ) : (
               <p className="graphdlg__live-empty">
@@ -609,7 +696,12 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
 
         <div className="graphdlg__footer scenedlg__footer">
           <span role="status" className={message?.error ? 'scenedlg__message scenedlg__message--bad' : 'scenedlg__message'}>
-            {message?.text ?? (file && use.name && !exists ? `"${use.name}" 장면이 스크립트에 없습니다. 왼쪽에서 장면을 고르세요.` : '')}
+            {message?.text ??
+              (file && use.name && !exists
+                ? `"${use.name}" 장면이 스크립트에 없습니다. 왼쪽에서 장면을 고르세요.`
+                : initial && pos === initial.pos && use.name !== initial.use.name
+                  ? `글의 "${initial.use.name}" 자리를 "${use.name}"(으)로 바꿉니다.`
+                  : '')}
           </span>
           <button type="button" className="btn" disabled={building} onClick={close}>
             닫기

@@ -63,14 +63,22 @@ export function sceneElement(use: SceneUse, html: string): HTMLElement {
   return toElement(attrs, svg)
 }
 
-/** 글에 있는 장면들. 같은 그림은 한 번만 */
-export function sceneTags(editor: Editor): SceneTag[] {
-  const found = new Map<string, SceneTag>()
-  editor.state.doc.descendants(({ type, attrs }) => {
-    if (type.name === 'tokuriScene' && attrs.name)
-      found.set(`${attrs.name}|${attrs.background}`, { name: attrs.name, background: attrs.background })
+const useOf = ({ name, background, loop, controls, paused }: Record<string, unknown>) =>
+  ({ name, background, loop, controls, paused }) as SceneUse
+
+/** 글에 놓인 장면과 그 자리 */
+export interface PlacedScene {
+  pos: number
+  use: SceneUse
+}
+
+/** 글에 있는 장면들 — 글에 나온 순서대로 */
+export function placedScenes(editor: Editor): PlacedScene[] {
+  const found: PlacedScene[] = []
+  editor.state.doc.descendants(({ type, attrs }, pos) => {
+    if (type.name === 'tokuriScene' && attrs.name) found.push({ pos, use: useOf(attrs) })
   })
-  return [...found.values()]
+  return found
 }
 
 /**
@@ -109,7 +117,7 @@ const flag = (name: string) => ({
 
 export interface TokuriSceneOptions {
   /** '애니메이션 편집'을 눌렀을 때 */
-  onEdit: (pos: number, use: SceneUse) => void
+  onEdit: (scene: PlacedScene) => void
 }
 
 export const TokuriScene = Node.create<TokuriSceneOptions>({
@@ -162,8 +170,7 @@ export const TokuriScene = Node.create<TokuriSceneOptions>({
         chips.append(button)
       }
       chip('애니메이션 편집', (pos) => {
-        const { name, background, loop, controls, paused } = node.attrs
-        this.options.onEdit(pos, { name, background, loop, controls, paused })
+        this.options.onEdit({ pos, use: useOf(node.attrs) })
       })
       chip('삭제', (pos) => editor.commands.deleteRange({ from: pos, to: pos + node.nodeSize }))
       dom.append(chips)

@@ -1,7 +1,7 @@
 /**
  * 애니메이션 작성 창의 서버 쪽 — Tokuri 장면 스크립트(content/scenes)를 읽고, 미리 보고, 빌드한다. dev 서버 전용.
  *
- *   GET  /api/scenes               스크립트 파일과 그 안의 장면 목록
+ *   GET  /api/scenes               스크립트 파일, 그 안의 장면, 그 장면을 쓰는 글의 목록
  *   GET  /api/scenes/file?path=    스크립트 한 개 { code, version }
  *   POST /api/scenes/preview       { file, code, tag } 저장하지 않고 실행 → { ok, html, duration, diagnostics }
  *   POST /api/scenes/build         { file, code, baseVersion, force?, tags } 검사를 통과하면 스크립트를 저장하고
@@ -57,11 +57,40 @@ function sceneFiles(root) {
     .sort()
 }
 
-/** 장면이 있는 스크립트를 먼저, 다른 스크립트가 불러 쓰는 공용 코드는 뒤에 둔다 */
 export function listScenes(root) {
-  return sceneFiles(root)
-    .map((file) => ({ file, scenes: scenesIn(fs.readFileSync(path.join(root, SCENES, file), 'utf8')) }))
-    .sort((a, b) => Number(a.scenes.length === 0) - Number(b.scenes.length === 0))
+  return sceneFiles(root).map((file) => ({ file, scenes: scenesIn(fs.readFileSync(path.join(root, SCENES, file), 'utf8')) }))
+}
+
+/** 장면이 든 글(공개·초안) */
+function scenePosts(root) {
+  return ['content/posts', 'content/drafts'].flatMap((dir) => {
+    const folder = path.join(root, dir)
+    if (!fs.existsSync(folder)) return []
+    return fs
+      .readdirSync(folder)
+      .filter((f) => f.endsWith('.html'))
+      .map((f) => {
+        const html = fs.readFileSync(path.join(folder, f), 'utf8')
+        return { full: path.join(folder, f), slug: f.slice(0, -'.html'.length), html, names: sceneNames(html) }
+      })
+      .filter((p) => p.names.size > 0)
+  })
+}
+
+const titleOf = (post) => String(matter(post.html, {}).data.title ?? post.slug)
+
+/** 스크립트마다 그 장면을 쓰는 글을 붙인다. 최근 글부터 */
+export function listScripts(root) {
+  const posts = scenePosts(root)
+    .map((p) => {
+      const { date } = matter(p.html, {}).data
+      return { ...p, title: titleOf(p), date: date instanceof Date ? date.toISOString() : String(date ?? '') }
+    })
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.slug.localeCompare(b.slug)))
+  return listScenes(root).map((f) => ({
+    ...f,
+    posts: posts.filter((p) => f.scenes.some((s) => p.names.has(s.name))).map(({ slug, title }) => ({ slug, title })),
+  }))
 }
 
 export function readScene(root, file) {
@@ -238,15 +267,7 @@ export async function buildScenes(root, { file, code, baseVersion, force, tags }
  * exclude는 에디터에 열려 있는 글 — 저장할 때 새 그림이 함께 들어가므로 파일을 건드리지 않는다.
  */
 export async function stalePosts(root, { exclude, write }, { signal } = {}) {
-  const posts = ['content/posts', 'content/drafts'].flatMap((dir) => {
-    const folder = path.join(root, dir)
-    if (!fs.existsSync(folder)) return []
-    return fs
-      .readdirSync(folder)
-      .filter((f) => f.endsWith('.html') && f !== `${exclude}.html`)
-      .map((f) => ({ full: path.join(folder, f), slug: f.slice(0, -'.html'.length), html: fs.readFileSync(path.join(folder, f), 'utf8') }))
-      .filter((p) => sceneNames(p.html).size > 0)
-  })
+  const posts = scenePosts(root).filter((p) => p.slug !== exclude)
   if (posts.length === 0) return { ok: true, posts: [], diagnostics: [] }
   const res = await runBuild(root, {
     pages: new Map(posts.map((p, i) => [`${i}.html`, p.html])),
@@ -263,7 +284,7 @@ export async function stalePosts(root, { exclude, write }, { signal } = {}) {
   }
   return {
     ok: true,
-    posts: stale.map((p) => ({ slug: p.slug, title: String(matter(p.html, {}).data.title ?? p.slug) })),
+    posts: stale.map((p) => ({ slug: p.slug, title: titleOf(p) })),
     diagnostics: res.diagnostics,
   }
 }
@@ -274,7 +295,7 @@ export async function stalePosts(root, { exclude, write }, { signal } = {}) {
 export async function handleSceneRequest(root, req, res, url, { readBody, sendJson, onSaved }) {
   const action = url.pathname.split('/')[3]
   if (req.method === 'GET') {
-    if (!action) sendJson(res, 200, { files: listScenes(root) })
+    if (!action) sendJson(res, 200, { files: listScripts(root) })
     else if (action === 'file') sendJson(res, 200, readScene(root, url.searchParams.get('path')))
     else return false
     return true
