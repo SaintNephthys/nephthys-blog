@@ -13,6 +13,8 @@ import {
   type SceneProblem,
   type SceneTag,
 } from '../../lib/editorApi'
+import { flagsOf, SCENE_FLAGS } from '../../lib/sceneFlags'
+import { scenesIn } from '../../lib/sceneScript'
 import AgentChat, { type AgentChatLabels } from './AgentChat'
 import { paintCode } from './rich/codeBlock'
 import { backspaceEdit, enterEdit, shiftLines, tabEdit, typeEdit, type CodeEdit } from './rich/codeIndent'
@@ -44,7 +46,7 @@ interface OpenFile {
   saved: string
 }
 
-const NEW_USE: SceneUse = { name: '', background: null, loop: false, controls: false, paused: false }
+const NEW_USE: SceneUse = { name: '', background: null, ...flagsOf() }
 const FILE_RE = /^(?:[\w-]+\/)*[\w-]+$/
 const PREVIEW_DELAY = 600
 const CHAT_OPEN_KEY = 'nephthys-scene-chat-open'
@@ -61,14 +63,6 @@ const CHAT_LABELS: AgentChatLabels = {
     '마지막 화면을 2초 더 보여주고, 결과에 테두리를 그려줘',
     '검사 결과에 나온 경고를 고쳐줘',
   ],
-}
-
-/** export const 이름 = scene( — 서버(scene-editor.mjs)의 EXPORT_RE와 같은 규칙 */
-function scenesIn(code: string): { name: string; line: number }[] {
-  return [...code.matchAll(/^export\s+const\s+([\w$]+)(?:\s*:[^=\n]+)?\s*=\s*scene\s*\(/gm)].map((m) => ({
-    name: m[1],
-    line: code.slice(0, m.index).split('\n').length,
-  }))
 }
 
 const template = (name: string) => `import { BLUE, Circle, Create, FadeIn, scene, Text, UP } from 'tokuri'
@@ -484,12 +478,6 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
         ))}
       </ul>
     )
-  const flag = (key: 'loop' | 'controls' | 'paused', label: string) => (
-    <label>
-      <input type="checkbox" checked={use[key]} onChange={(e) => setUse({ ...use, [key]: e.target.checked })} />
-      {label}
-    </label>
-  )
   const state = !file
     ? ''
     : !fresh
@@ -644,9 +632,22 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
               <p className="graphdlg__live-empty">스크립트를 실행하면 여기에 그림이 나옵니다.</p>
             )}
             <div className="scenedlg__flags" role="group" aria-label="글에서 재생하는 방법">
-              {flag('loop', '반복 재생')}
-              {flag('controls', '시간 막대')}
-              {flag('paused', '눌러야 재생')}
+              {SCENE_FLAGS.map(({ key, label, on, off }) => (
+                <fieldset key={key}>
+                  <legend>{label}</legend>
+                  {[true, false].map((value) => (
+                    <label key={String(value)}>
+                      <input
+                        type="radio"
+                        name={`scene-${key}`}
+                        checked={use[key] === value}
+                        onChange={() => setUse({ ...use, [key]: value })}
+                      />
+                      {value ? on : off}
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
             </div>
             {problems.length > 0 && file && (
               <ul className="scenedlg__problems">

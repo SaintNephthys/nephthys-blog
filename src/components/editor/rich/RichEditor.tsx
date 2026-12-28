@@ -10,7 +10,10 @@ import { CodeBlock } from './codeBlock'
 import { RichEditorContext, type RichEditorEnv } from './context'
 import { GraphNode, MathBlock, MathInline, PostImage } from './nodes'
 import RichToolbar from './RichToolbar'
+import { insertDraft, SceneDraft } from './sceneDraftNode'
+import { SceneJobsContext } from './sceneJobs'
 import { applyScenes, placedScenes, TokuriScene, type PlacedScene } from './tokuriNode'
+import { useSceneGeneration } from './useSceneGeneration'
 
 export interface RichEditorHandle {
   /** 커서 위치에 이미지(게시물 이미지 디렉터리 기준 파일명) 삽입 */
@@ -29,6 +32,8 @@ interface RichEditorProps {
   /** 이미지 파일 업로드 위임 — 업로드 후 handle.insertImage로 삽입된다 */
   onUploadImages: (files: File[]) => void
   onOpenDrawing: (fileName: string | null) => void
+  /** 애니메이션 생성을 시작하거나 마쳤을 때 — 생성하는 동안 에디터를 닫으면 중단된다 */
+  onGenerating: (running: boolean) => void
   handleRef: Ref<RichEditorHandle>
 }
 
@@ -44,6 +49,7 @@ function RichEditor({
   postSlug,
   onUploadImages,
   onOpenDrawing,
+  onGenerating,
   handleRef,
 }: RichEditorProps) {
   const [graphDlg, setGraphDlg] = useState<{
@@ -74,6 +80,7 @@ function RichEditor({
       MathInline,
       MathBlock,
       GraphNode,
+      SceneDraft,
       TokuriScene.configure({ onEdit: (target) => setSceneDlg({ target }) }),
       Placeholder.configure({ placeholder: '내용을 입력하세요…  (이미지는 붙여넣기·끌어다 놓기로 추가)' }),
     ],
@@ -115,6 +122,18 @@ function RichEditor({
     [editor],
   )
 
+  const generation = useSceneGeneration(editor, postSlug)
+  const generating = generation.status.running
+  const onGeneratingRef = useRef(onGenerating)
+  useEffect(() => {
+    onGeneratingRef.current = onGenerating
+  })
+  useEffect(() => {
+    if (!generating) return
+    onGeneratingRef.current(true)
+    return () => onGeneratingRef.current(false)
+  }, [generating])
+
   const env = useMemo<RichEditorEnv>(
     () => ({
       assetBase,
@@ -136,9 +155,18 @@ function RichEditor({
             setGraphDlg({ apply: (spec) => editor.chain().focus().leaveMath().insertGraph(spec).run() })
           }
           onInsertScene={() => setSceneDlg({ target: null })}
+          onInsertDraft={() => {
+            insertDraft(editor)
+            generation.clear()
+          }}
+          generation={generation.status}
+          onGenerate={() => void generation.run()}
+          onStopGenerate={generation.stop}
           onOpenDrawing={() => onOpenDrawing(null)}
         />
-        <EditorContent editor={editor} />
+        <SceneJobsContext.Provider value={generation.jobs}>
+          <EditorContent editor={editor} />
+        </SceneJobsContext.Provider>
       </div>
       {graphDlg && (
         <GraphComposer

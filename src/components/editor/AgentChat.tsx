@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  fetchAgentModels,
-  fetchAgentStatus,
   pingAgent,
   type AgentAnswer,
   type AgentChatMessage,
-  type AgentChoice,
   type AgentId,
   type AgentInfo,
   type AgentModel,
   type AgentPhase,
   type AgentRequest,
 } from '../../lib/editorApi'
+import { agentName, chooseModel, chooseProvider, currentAgent, loadModels, modelsOf, refreshAgents, useAgents } from './agentStore'
 
 /**
  * 작성 창(그래프·애니메이션)의 AI 채팅 — 로컬 Claude Code / Codex CLI에 요구를 보내 DSL이나 스크립트를 받는다.
@@ -36,38 +34,6 @@ interface ChatEntry extends AgentChatMessage {
 }
 
 type Ping = { state: 'checking' } | { state: 'ok'; ms: number } | { state: 'fail'; error: string }
-
-const PROVIDER_KEY = 'nephthys-graph-agent'
-const CHOICE_KEY = 'nephthys-agent-choice'
-
-function storedProvider(): AgentId {
-  try {
-    return localStorage.getItem(PROVIDER_KEY) === 'codex' ? 'codex' : 'claude'
-  } catch {
-    return 'claude'
-  }
-}
-
-type Choices = Record<AgentId, AgentChoice>
-
-function storedChoices(): Choices {
-  const read = (value: unknown): AgentChoice => {
-    const { model, effort } = (value ?? {}) as Partial<Record<keyof AgentChoice, unknown>>
-    return { model: typeof model === 'string' ? model : '', effort: typeof effort === 'string' ? effort : '' }
-  }
-  try {
-    const saved = JSON.parse(localStorage.getItem(CHOICE_KEY) ?? '{}') as Partial<Record<AgentId, unknown>>
-    return { claude: read(saved?.claude), codex: read(saved?.codex) }
-  } catch {
-    return { claude: read(null), codex: read(null) }
-  }
-}
-
-/** 고를 수 있는 값만 남긴다 — 없어진 모델이나 그 모델이 받지 않는 effort는 기본값으로 */
-function validChoice(choice: AgentChoice, models: AgentModel[]): AgentChoice {
-  const model = models.find((m) => m.id === choice.model) ?? models[0]
-  return { model: model?.id ?? '', effort: model?.efforts.includes(choice.effort) ? choice.effort : '' }
-}
 
 const defaultName = (model: AgentModel | undefined) => (model?.name ? `기본 (${model.name})` : '기본 모델')
 
@@ -116,12 +82,11 @@ interface AgentChatProps {
 }
 
 function AgentChat({ hidden, labels, getSource, onSource, ask }: AgentChatProps) {
-  const [provider, setProvider] = useState<AgentId>(storedProvider)
-  const [agents, setAgents] = useState<AgentInfo[] | null>(null)
-  const [statusError, setStatusError] = useState('')
+  // 펼칠 때마다 설치·로그인을 다시 확인한다
+  const store = useAgents(true)
+  const { agents, statusError } = store
+  const { provider, choice, model, agent, label } = currentAgent(store)
   const [pings, setPings] = useState<Partial<Record<AgentId, Ping>>>({})
-  const [choices, setChoices] = useState<Choices>(storedChoices)
-  const [models, setModels] = useState<Partial<Record<AgentId, AgentModel[] | { error: string }>>>({})
   const [entries, setEntries] = useState<ChatEntry[]>([])
   const [input, setInput] = useState('')
   const [phase, setPhase] = useState<AgentPhase | null>(null)
@@ -133,39 +98,14 @@ function AgentChat({ hidden, labels, getSource, onSource, ask }: AgentChatProps)
   const pingAbort = useRef<AbortController | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
 
-  const agent = agents?.find((a) => a.id === provider)
   const ping = pings[provider]
   const busy = phase !== null
-  const listed = models[provider]
-  const list = Array.isArray(listed) ? listed : []
-  // 목록을 받기 전에는 저장해 둔 값을 그대로 쓰고, 받지 못했으면 기본값만 쓴다
-  const choice = listed ? validChoice(choices[provider], list) : choices[provider]
-  const model = list.find((m) => m.id === choice.model)
+  const listed = store.models[provider]
+  const list = modelsOf(store, provider)
 
   useEffect(() => {
     sourceRef.current = getSource
   }, [getSource])
-
-  // 처음 펼칠 때 설치·로그인 확인 — 고른 쪽을 쓸 수 없고 다른 쪽이 되면 그쪽으로 바꿔 시작한다
-  useEffect(() => {
-    let alive = true
-    fetchAgentStatus()
-      .then(({ agents: list }) => {
-        if (!alive) return
-        setAgents(list)
-        setProvider((prev) =>
-          list.find((a) => a.id === prev)?.state === 'ready'
-            ? prev
-            : (list.find((a) => a.state === 'ready')?.id ?? prev),
-        )
-      })
-      .catch((err: Error) => {
-        if (alive) setStatusError(err.message)
-      })
-    return () => {
-      alive = false
-    }
-  }, [])
 
   // 창을 닫으면 진행 중인 요청(과 서버의 CLI 프로세스)도 끝낸다
   useEffect(
@@ -188,40 +128,10 @@ function AgentChat({ hidden, labels, getSource, onSource, ask }: AgentChatProps)
     if (log && !hidden) log.scrollTop = log.scrollHeight
   }, [entries, busy, hidden])
 
-  const loadModels = async (id: AgentId, refresh = false) => {
-    const next = await fetchAgentModels(id, refresh).then(
-      (res) => res.models,
-      (err: Error) => ({ error: err.message }),
-    )
-    setModels((prev) => ({ ...prev, [id]: next }))
-  }
-
-  // 로그인된 쪽의 모델 목록을 미리 받아 둔다
-  const loadModelsRef = useRef(loadModels)
-  const ready = (agents ?? []).filter((a) => a.state === 'ready').map((a) => a.id).join()
-  useEffect(() => {
-    for (const id of ready.split(',').filter(Boolean)) void loadModelsRef.current(id as AgentId)
-  }, [ready])
-
-  const pick = (next: AgentChoice) => {
-    const all = { ...choices, [provider]: validChoice(next, list) }
-    setChoices(all)
+  const pick = (next: typeof choice) => {
+    chooseModel(provider, next)
     // 앞서 확인한 응답은 다른 모델의 것이다
     setPings((prev) => ({ ...prev, [provider]: undefined }))
-    try {
-      localStorage.setItem(CHOICE_KEY, JSON.stringify(all))
-    } catch {
-      /* 저장소를 쓸 수 없으면 이번 창에서만 기억한다 */
-    }
-  }
-
-  const choose = (id: AgentId) => {
-    setProvider(id)
-    try {
-      localStorage.setItem(PROVIDER_KEY, id)
-    } catch {
-      /* 저장소를 쓸 수 없으면 이번 창에서만 기억한다 */
-    }
   }
 
   const checkConnection = async () => {
@@ -231,9 +141,7 @@ function AgentChat({ hidden, labels, getSource, onSource, ask }: AgentChatProps)
     setPings((prev) => ({ ...prev, [id]: { state: 'checking' } }))
     let result: Ping | undefined
     try {
-      const found = (await fetchAgentStatus()).agents
-      setAgents(found)
-      setStatusError('')
+      const found = await refreshAgents()
       if (found.find((a) => a.id === id)?.state === 'ready') {
         void loadModels(id, true)
         result = { state: 'ok', ms: (await pingAgent(id, choice, abort.signal)).ms }
@@ -275,7 +183,7 @@ function AgentChat({ hidden, labels, getSource, onSource, ask }: AgentChatProps)
         source,
         detail,
         sourceError: error,
-        by: [model?.name ?? (choice.model || `${agent.name} 기본 모델`), choice.effort].filter(Boolean).join(' · '),
+        by: label,
         before: applied ? sent : undefined,
         notice: source && !error && edited ? `기다리는 동안 ${labels.sourceObject} 고치셔서 자동으로 덮어쓰지 않았습니다.` : undefined,
       })
@@ -307,12 +215,12 @@ function AgentChat({ hidden, labels, getSource, onSource, ask }: AgentChatProps)
               aria-checked={provider === id}
               className={provider === id ? 'graphdlg__agent graphdlg__agent--on' : 'graphdlg__agent'}
               disabled={busy}
-              onClick={() => choose(id)}
+              onClick={() => chooseProvider(id)}
             >
               <span
                 className={`graphdlg__dot graphdlg__dot--${toneOf(agents?.find((a) => a.id === id), pings[id])}`}
               />
-              {id === 'claude' ? 'Claude Code' : 'Codex'}
+              {agentName(id)}
             </button>
           ))}
         </div>

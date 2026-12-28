@@ -277,6 +277,50 @@
   background: var(--border);
 }
 
+/* 애니메이션 구역 — 줄을 따로 쓴다 */
+.rtoolbar__section {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+  margin-top: 0.3rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid var(--border);
+}
+
+.rtoolbar__section button {
+  border-color: var(--border);
+  font-size: 0.8125rem;
+}
+
+.rtoolbar__section label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.rtoolbar__section .rtoolbar__select {
+  max-width: 11rem;
+  font-weight: 400;
+}
+
+.rtoolbar__status {
+  flex: 1 0 100%;
+  margin: 0;
+  padding: 0 0.2rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.rtoolbar__status--error {
+  color: var(--danger);
+}
+
 .rtoolbar__spacer {
   flex: 1;
 }
@@ -1102,6 +1146,96 @@
 }
 
 /* Tokuri 장면 (tokuriNode) — 그림은 공개 페이지와 같고, 이름표는 에디터에서만 보인다 */
+
+/* 애니메이션 블록 — 아직 만들지 않은 애니메이션의 작업 목록 */
+.rdraft {
+  margin: 0 0 1.5rem;
+  border: 1px dashed var(--accent-line);
+  border-radius: var(--radius-m);
+  background: var(--bg-subtle);
+}
+
+.rdraft:focus-within,
+.rdraft.is-selected {
+  border-style: solid;
+  border-color: var(--accent);
+}
+
+.rdraft__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8125rem;
+  user-select: none;
+}
+
+.rdraft__flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.rdraft__flags label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.rdraft__head button {
+  flex: none;
+  height: 1.75rem;
+  padding: 0 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.rdraft__body {
+  position: relative;
+  min-height: 4rem;
+  padding: 0.75rem 1rem;
+  background: var(--bg);
+}
+
+.rdraft__body > div > :last-child {
+  margin-bottom: 0;
+}
+
+.rdraft__body .rdraft__hint {
+  position: absolute;
+  inset: 0.75rem 1rem auto;
+  margin: 0;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.rdraft--running .rdraft__body {
+  opacity: 0.6;
+}
+
+.rdraft .rdraft__state {
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+
+.rdraft .rdraft__state--error {
+  color: var(--danger);
+  user-select: text;
+}
 
 .rtokuri {
   position: relative;

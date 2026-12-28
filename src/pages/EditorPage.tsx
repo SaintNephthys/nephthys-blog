@@ -115,6 +115,8 @@ function EditorPage() {
   } | null>(null)
   // 주소 변경은 서버가 본문도 고치므로 끝날 때까지 편집을 막는다
   const [renaming, setRenaming] = useState(false)
+  // 애니메이션을 생성하는 동안 에디터를 다시 띄우면 생성이 중단된다
+  const [generating, setGenerating] = useState(false)
   const richRef = useRef<RichEditorHandle>(null)
   // 저장처럼 기다리는 작업이 끝났을 때 최신 값과 비교하기 위한 사본 — 바꿀 때는 applyForm·markDirty만 쓴다
   const formRef = useRef<EditorPost | null>(null)
@@ -176,11 +178,11 @@ function EditorPage() {
 
   // 저장하지 않은 변경이 있으면 페이지 이탈 경고
   useEffect(() => {
-    if (!dirty) return
+    if (!dirty && !generating) return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  }, [dirty, generating])
 
   // 임시 저장 — 브라우저가 탭을 강제로 닫으면 위의 경고도 뜨지 않으므로 작업을 따로 남겨 둔다
   const saveBackup = async () => {
@@ -224,8 +226,12 @@ function EditorPage() {
     [applyForm, refreshCategories, refreshList],
   )
 
+  const confirmStop = () =>
+    !generating || window.confirm('애니메이션을 생성하고 있습니다. 계속하면 생성을 중단합니다.')
+
   const confirmDiscard = () =>
-    !dirty || window.confirm('저장하지 않은 변경 사항이 있습니다. 계속하면 사라집니다.')
+    confirmStop() &&
+    (!dirty || window.confirm('저장하지 않은 변경 사항이 있습니다. 계속하면 사라집니다.'))
 
   const updateForm = (patch: Partial<EditorPost>) => {
     if (!formRef.current) return
@@ -380,6 +386,10 @@ function EditorPage() {
       setStatus({ text: `주소에 쓸 수 없는 문자가 있습니다: ${slug || '(빈 값)'}`, error: true })
       return null
     }
+    if (renameFrom && generating) {
+      setStatus({ text: '애니메이션 생성이 끝난 뒤에 주소를 바꿔 주세요.', error: true })
+      return null
+    }
     if (
       renameFrom &&
       !force &&
@@ -503,6 +513,7 @@ function EditorPage() {
     scope: savedSlug ?? '',
     save: async (svgText, baseName, overwriteRequested) => {
       if (!form) return false
+      if (overwriteRequested && !confirmStop()) return false
       const slug = savedSlug ?? (await save())
       if (!slug) return false
       setBusy(true)
@@ -541,7 +552,9 @@ function EditorPage() {
   const togglePublish = () => {
     if (!form) return
     const next = !form.draft
-    if (!next && !window.confirm('이 게시물을 발행합니다. 다음 배포부터 블로그에 공개됩니다.')) return
+    const waiting = form.content.match(/<div\b[^>]*\bdata-scene-draft\b/g)?.length ?? 0
+    const note = waiting > 0 ? `\n\n아직 생성하지 않은 애니메이션 블록 ${waiting}개는 블로그에 나오지 않습니다.` : ''
+    if (!next && !window.confirm(`이 게시물을 발행합니다. 다음 배포부터 블로그에 공개됩니다.${note}`)) return
     void save({ draft: next })
   }
 
@@ -626,7 +639,7 @@ function EditorPage() {
   }
 
   const switchMode = (next: EditMode) => {
-    if (!form || next === mode) return
+    if (!form || next === mode || !confirmStop()) return
     if (next === 'html') {
       applyForm({ ...form, content: formatPostHtml(form.content) })
     } else {
@@ -755,6 +768,7 @@ function EditorPage() {
                   postSlug={savedSlug}
                   onUploadImages={(files) => void uploadImages(files)}
                   onOpenDrawing={(name) => setDraw({ initialFile: name })}
+                  onGenerating={setGenerating}
                   handleRef={richRef}
                 />
               ) : (

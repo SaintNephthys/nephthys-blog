@@ -74,7 +74,7 @@ ${reference}`
 }
 
 /** 이전 대화 + 공용 코드 + 현재 스크립트 + 이번 요구. repair가 있으면 직전 답의 오류를 덧붙인다 */
-export function buildScenePrompt({ messages, file, code, name, problems, shared, repair }) {
+export function buildScenePrompt({ messages, file, code, name, problems, shared, taken = [], repair }) {
   const history = messages.slice(0, -1).slice(-MAX_HISTORY)
   const parts = []
   if (history.length > 0) {
@@ -85,6 +85,7 @@ export function buildScenePrompt({ messages, file, code, name, problems, shared,
     parts.push(`# 공용 코드 content/scenes/${s.file} (읽기 전용${long ? ', 앞부분만' : ''})\n${long ? s.code.slice(0, MAX_SHARED) : s.code}`)
   }
   parts.push(`# 현재 스크립트 content/scenes/${file}\n${code.trim() ? code : '(비어 있음)'}`)
+  if (taken.length > 0) parts.push(`# 다른 스크립트가 쓰는 장면 이름 (겹치면 안 된다)\n${taken.join(', ')}`)
   if (name) parts.push(`# 사용자가 보고 있는 장면\n${name}`)
   if (problems) parts.push(`# 지금 스크립트의 검사 결과\n${problems}`)
   parts.push(`# 이번 요구\n${messages.at(-1).text}`)
@@ -139,7 +140,7 @@ async function diffOf(before, after) {
  * 요구 → 고친 스크립트. validate(code)가 오류 문자열을 돌려주면 에이전트에게 돌려보내 고치게 한다.
  * 끝내 고치지 못하면 error를 함께 돌려준다(적용 여부는 사용자가 정한다).
  */
-export async function generateScene({ provider, model, effort, messages, file, code, name, problems, system, shared, validate, onStatus, signal }) {
+export async function generateScene({ provider, model, effort, messages, file, code, name, problems, system, shared, taken, validate, onStatus, signal }) {
   providerOf(provider)
   assertRequest(messages)
   const original = String(code ?? '')
@@ -149,7 +150,7 @@ export async function generateScene({ provider, model, effort, messages, file, c
     onStatus?.(attempt === 0 ? { phase: 'generate' } : { phase: 'repair', attempt })
     const answer = await ask(provider, {
       system,
-      prompt: buildScenePrompt({ messages, file, code: current, name, problems: repair ? '' : problems, shared, repair }),
+      prompt: buildScenePrompt({ messages, file, code: current, name, problems: repair ? '' : problems, shared, taken, repair }),
       schema: ANSWER_SCHEMA,
       model,
       effort,
@@ -210,6 +211,8 @@ export const sceneGenerator = (root) => async (body, { onStatus, signal }) => {
     problems: String(body.problems ?? ''),
     system: loadScenePrompt(),
     shared: importedFiles(root, file, code),
+    // 고칠 때는 이름을 바꾸지 않으므로 새로 쓸 때만 알려 준다
+    taken: code.trim() ? [] : listScenes(root).flatMap((f) => f.scenes.map((s) => s.name)),
     validate: (next) => validateScene(root, { file, code: next, name, signal }),
     onStatus,
     signal,

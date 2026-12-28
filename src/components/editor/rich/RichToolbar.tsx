@@ -2,12 +2,18 @@ import type { Editor } from '@tiptap/core'
 import { useEditorState } from '@tiptap/react'
 import { useCallback, useRef } from 'react'
 import { CODE_LANGS, normalizeCodeLang } from './codeBlock'
+import SceneToolbar from './SceneToolbar'
+import type { GenerationStatus } from './useSceneGeneration'
 
 interface RichToolbarProps {
   editor: Editor
   onPickImages: (files: File[]) => void
   onInsertGraph: () => void
   onInsertScene: () => void
+  onInsertDraft: () => void
+  generation: GenerationStatus
+  onGenerate: () => void
+  onStopGenerate: () => void
   onOpenDrawing: () => void
 }
 
@@ -53,7 +59,17 @@ const I = {
  * 블로그 에디터 서식 도구바 — 선택 영역/커서 위치에 바로 적용된다.
  * 단축키(Ctrl/⌘+B·I·U, Ctrl/⌘+Alt+1~3 등)와 마크다운식 입력 규칙(`# `, `- `, `> `, ``` 등)도 함께 동작한다.
  */
-function RichToolbar({ editor, onPickImages, onInsertGraph, onInsertScene, onOpenDrawing }: RichToolbarProps) {
+function RichToolbar({
+  editor,
+  onPickImages,
+  onInsertGraph,
+  onInsertScene,
+  onInsertDraft,
+  generation,
+  onGenerate,
+  onStopGenerate,
+  onOpenDrawing,
+}: RichToolbarProps) {
   const fileRef = useRef<HTMLInputElement>(null)
   const s = useEditorState({
     editor,
@@ -156,7 +172,6 @@ function RichToolbar({ editor, onPickImages, onInsertGraph, onInsertScene, onOpe
         {btn(I.mathInline, '인라인 수식', () => editor.commands.insertMath(false))}
         {btn(I.mathBlock, '블록 수식', () => editor.commands.insertMath(true))}
         {btn(I.graph, '그래프', onInsertGraph)}
-        {btn(<>{I.scene} 애니메이션</>, '커서 위치에 애니메이션 추가', onInsertScene)}
         {btn(I.shape, '도형 그리기 (SVG)', onOpenDrawing)}
         <span className="rtoolbar__sep" />
         {btn(I.clear, '서식 지우기', () => chain().unsetAllMarks().clearNodes().run())}
@@ -173,6 +188,14 @@ function RichToolbar({ editor, onPickImages, onInsertGraph, onInsertScene, onOpe
             if (e.target.files?.length) onPickImages(Array.from(e.target.files))
             e.target.value = '' // 같은 파일 재선택 허용
           }}
+        />
+        <SceneToolbar
+          icon={I.scene}
+          onInsertScene={onInsertScene}
+          onInsertDraft={onInsertDraft}
+          generation={generation}
+          onGenerate={onGenerate}
+          onStop={onStopGenerate}
         />
       </div>
 

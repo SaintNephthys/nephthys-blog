@@ -5,6 +5,8 @@
  */
 import { mergeAttributes, Node, type Editor } from '@tiptap/core'
 import type { SceneTag } from '../../../lib/editorApi'
+import { flagsOf, SCENE_FLAGS, type SceneFlags } from '../../../lib/sceneFlags'
+import { insertBlock } from './sceneDraftNode'
 
 /** Tokuri가 내보내는 태그와 속성만 — 붙여넣은 HTML의 스크립트·이벤트 속성이 에디터에서 실행되지 않게 한다 */
 const ALLOWED: Record<string, readonly string[]> = {
@@ -39,11 +41,7 @@ function toElement(attrs: Record<string, string>, svg: string): HTMLElement {
 }
 
 /** 글에서 장면을 쓰는 방법 — 노드 속성 가운데 사람이 정하는 것 */
-export interface SceneUse extends SceneTag {
-  loop: boolean
-  controls: boolean
-  paused: boolean
-}
+export interface SceneUse extends SceneTag, SceneFlags {}
 
 /** 빌드가 채우는 속성 */
 function builtAttrs(html: string) {
@@ -54,17 +52,20 @@ function builtAttrs(html: string) {
   return { style: el.getAttribute('style'), 'data-tokuri': el.getAttribute('data-tokuri'), svg: readSvg(el) }
 }
 
+/** 빌드한 HTML → 장면 노드의 속성 */
+export const sceneAttrs = (use: SceneUse, html: string) => ({ ...use, ...builtAttrs(html) })
+
 /** 빌드한 HTML → 재생할 수 있는 요소 (작성 창의 미리보기) */
 export function sceneElement(use: SceneUse, html: string): HTMLElement {
   const { svg, ...built } = builtAttrs(html)
   const attrs: Record<string, string> = { name: use.name }
-  for (const key of ['loop', 'controls', 'paused'] as const) if (use[key]) attrs[key] = ''
+  for (const { key } of SCENE_FLAGS) if (use[key]) attrs[key] = ''
   for (const [key, value] of Object.entries(built)) if (value !== null) attrs[key] = value
   return toElement(attrs, svg)
 }
 
-const useOf = ({ name, background, loop, controls, paused }: Record<string, unknown>) =>
-  ({ name, background, loop, controls, paused }) as SceneUse
+const useOf = (attrs: Record<string, unknown>) =>
+  ({ name: attrs.name, background: attrs.background, ...flagsOf(attrs) }) as SceneUse
 
 /** 글에 놓인 장면과 그 자리 */
 export interface PlacedScene {
@@ -99,7 +100,7 @@ export function applyScenes(editor: Editor, pos: number | null, use: SceneUse, b
       return true
     })
     .run()
-  if (pos === null) editor.chain().focus().leaveMath().insertContent({ type: 'tokuriScene', attrs: own }).run()
+  if (pos === null) insertBlock(editor, { type: 'tokuriScene', attrs: own })
 }
 
 const optional = (name: string) => ({
@@ -135,9 +136,7 @@ export const TokuriScene = Node.create<TokuriSceneOptions>({
     return {
       name: { ...optional('name'), default: '' },
       background: optional('background'),
-      loop: flag('loop'),
-      controls: flag('controls'),
-      paused: flag('paused'),
+      ...Object.fromEntries(SCENE_FLAGS.map(({ key }) => [key, flag(key)])),
       style: optional('style'),
       'data-tokuri': optional('data-tokuri'),
       svg: { default: '', rendered: false, parseHTML: readSvg },

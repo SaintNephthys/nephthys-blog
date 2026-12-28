@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { applyAnswer, buildScenePrompt, generateScene, pickSections } from './scene-agent.mjs'
+import { renderPostHtml } from './post-html.mjs'
 import { buildScenes, importedFiles, listScenes, listScripts, previewScene, readScene, scenePath, scenesIn, stalePosts } from './scene-editor.mjs'
 
 const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scene-test-')))
@@ -159,6 +160,12 @@ test('장면: Tokuri가 없으면 알린다', async () => {
   await assert.rejects(previewScene(root, { file: 'a.ts', code: A, tag: { name: 'A' } }), /설치되어 있지 않습니다/)
 })
 
+test('장면: 아직 만들지 않은 애니메이션 블록은 공개 글·검색·읽기 시간에 나오지 않는다', async () => {
+  const out = await renderPostHtml('<h1>글</h1><div data-scene-draft data-loop><ul><li><p>비밀 작업</p></li></ul></div><p>본문</p>', { imageBase: '/' })
+  assert.ok(!out.html.includes('비밀') && !out.html.includes('scene-draft') && out.html.includes('본문'))
+  assert.ok(!out.searchText.includes('비밀'))
+})
+
 // ---- AI 채팅 ------------------------------------------------------------------
 
 const claudeSays = (answers) =>
@@ -223,5 +230,7 @@ test('장면 AI: 답 적용과 프롬프트', () => {
   assert.equal(applyAnswer('a', { edits: [{ old: 'a', new: '$&`${x}`' }], code: null }).code, '$&`${x}`')
   assert.equal(pickSections('# t\n## 가\n1\n## 나\n2\n## 다\n3', ['가', '다']), '## 가\n1\n## 다\n3')
   const long = buildScenePrompt({ messages: [{ role: 'user', text: 'q' }], file: 'a.ts', code: '', shared: [{ file: 'lib/d.ts', code: 'x'.repeat(9000) }] })
+  const fresh = buildScenePrompt({ messages: [{ role: 'user', text: 'q' }], file: 'a.ts', code: '', shared: [], taken: ['A', 'B'] })
+  assert.match(fresh, /겹치면 안 된다\)\nA, B/)
   assert.ok(long.includes('앞부분만') && long.length < 7000 && long.includes('(비어 있음)'))
 })

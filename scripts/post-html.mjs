@@ -13,6 +13,8 @@
  *                  그림(svg)과 재생 데이터(data-tokuri)는 로컬의 `tokuri build content/posts --in-place`가
  *                  채운다(빌드는 그대로 내보냄). 재생은 index.html이 연결한 public/tokuri/player.js가 맡는다.
  *                  loop·controls·paused는 있기만 하면 켜진 것이다(값 없음)
+ *   애니메이션 블록  <div data-scene-draft data-loop? data-paused? data-controls?>문단·목록</div>
+ *                  아직 만들지 않은 애니메이션의 작업 목록 — 에디터가 생성하면 <tokuri-scene>으로 바뀐다. 공개하지 않는다
  *   빈 문단        <p></p> — 에디터의 빈 줄. 게시물에서도 한 줄 높이를 차지한다
  * 규격은 게시물 파일에 영속되므로 하위 호환 확장(widening)만 허용한다.
  *
@@ -121,6 +123,11 @@ async function resolveImages(tree, { imageBase, imageDir }) {
   }
 }
 
+/** 쓰는 사람만 보는 블록을 뺀다 */
+function dropDrafts() {
+  return (tree) => mapTree(tree, (node) => (node.properties?.dataSceneDraft === undefined ? undefined : []))
+}
+
 /** 수식·그래프·링크·표 변환 (하이라이팅 전) */
 function transformBlocks() {
   return (tree) => {
@@ -226,6 +233,7 @@ function readMinutes(tree) {
 
 const parser = unified().use(rehypeParse, { fragment: true })
 const transformer = unified()
+  .use(dropDrafts)
   .use(transformBlocks)
   .use(rehypeHighlight, { detect: false })
   .use(rehypeSlug)
