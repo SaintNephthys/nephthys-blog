@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
-import { agentStatus, pingAgent } from './agent-cli.mjs'
+import { agentModels, agentStatus, chosenModel, pingAgent } from './agent-cli.mjs'
 import { buildPrompt, cleanDsl, generateGraph, guideToText } from './graph-agent.mjs'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-'))
@@ -102,6 +102,60 @@ test('에이전트: 미설치·로그인 필요를 구분하고 계정 정보를
   assert.ok(!JSON.stringify(status).includes('a@b.c'))
   await assert.rejects(pingAgent('codex'), /설치되어 있지 않습니다/)
   await assert.rejects(pingAgent('toString'), /알 수 없는 에이전트/)
+})
+
+/** 한 줄씩 받아 답하는 CLI 흉내 */
+function fakeTalk(name, replies) {
+  fs.writeFileSync(path.join(dir, name), `#!${process.execPath}
+require('node:readline').createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); (${replies})(m, (x) => console.log(JSON.stringify(x))) })`, { mode: 0o755 })
+}
+
+test('에이전트: 모델과 effort 목록을 CLI에서 받고 계정 정보는 내보내지 않는다', async () => {
+  fakeTalk('claude', `(m, say) => say({ type: 'control_response', response: { request_id: m.request_id, response: { account: { email: 'a@b.c' }, models: [
+    { value: 'default', displayName: 'Default', supportedEffortLevels: ['low', 'high'] },
+    { value: 'opus', displayName: 'Opus', description: 'd', supportedEffortLevels: ['low', 'high'] },
+    { value: 'old', displayName: 'Old', overflow: true },
+  ] } } })`)
+  const claude = await agentModels('claude', { refresh: true })
+  assert.deepEqual(claude.map((m) => [m.id, m.name, m.efforts, m.older]), [['', null, ['low', 'high'], false], ['opus', 'Opus', ['low', 'high'], false], ['old', 'Old', [], true]])
+  assert.ok(!JSON.stringify(claude).includes('a@b.c'))
+
+  fakeTalk('codex', `(m, say) => { if (m.id === 1) say({ id: 1, result: {} }); if (m.method === 'model/list') say({ id: 2, result: { data: [
+    { model: 'x', displayName: 'X', supportedReasoningEfforts: [{ reasoningEffort: 'low' }], defaultReasoningEffort: 'low' },
+    { model: 'y', displayName: 'Y', supportedReasoningEfforts: [{ reasoningEffort: 'high' }], defaultReasoningEffort: 'high', isDefault: true },
+    { model: 'z', displayName: 'Z', hidden: true },
+  ] } }) }`)
+  const codex = await agentModels('codex', { refresh: true })
+  assert.deepEqual(codex.map((m) => [m.id, m.name, m.efforts, m.defaultEffort]), [['', 'Y', ['high'], 'high'], ['x', 'X', ['low'], 'low'], ['y', 'Y', ['high'], 'high']])
+
+  // 목록에 있는 값만 CLI에 넘긴다
+  assert.deepEqual(await chosenModel({ provider: 'claude', model: 'opus', effort: 'high' }), { model: 'opus', effort: 'high' })
+  assert.deepEqual(await chosenModel({ provider: 'codex', effort: 'high' }), { model: '', effort: 'high' })
+  await assert.rejects(chosenModel({ provider: 'claude', model: '--dangerously-skip-permissions' }), /쓸 수 없는 모델/)
+  await assert.rejects(chosenModel({ provider: 'claude', model: 'old', effort: 'low' }), /Old에서 쓸 수 없는 effort/)
+  await assert.rejects(chosenModel({ provider: 'nope' }), /알 수 없는 에이전트/)
+
+  fs.writeFileSync(path.join(dir, 'claude'), `#!${process.execPath}\nconsole.log('{"type":"control_response"}')`, { mode: 0o755 })
+  await assert.rejects(agentModels('claude', { refresh: true }), /모델 목록을 읽을 수 없습니다/)
+  fs.rmSync(path.join(dir, 'codex'))
+  await assert.rejects(agentModels('codex', { refresh: true }), /찾을 수 없습니다/)
+})
+
+test('에이전트: 고른 모델과 effort를 넘기고, 고르지 않으면 지정하지 않는다', async () => {
+  fake('claude', claudeSays([{ reply: 'a', dsl: null }]))
+  await ask({ model: 'opus', effort: 'high' })
+  await ask()
+  const [chosen, plain] = calls().map((c) => c.args)
+  assert.equal(chosen[chosen.indexOf('--model') + 1], 'opus')
+  assert.equal(chosen[chosen.indexOf('--effort') + 1], 'high')
+  assert.ok(!plain.includes('--model') && !plain.includes('--effort'))
+
+  const answer = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '{"reply":"ok","dsl":null}' } })
+  fake('codex', `fs.writeFileSync(dir + '/codex.json', JSON.stringify(args)); console.log(${JSON.stringify(answer)})`)
+  await ask({ provider: 'codex', model: 'y', effort: 'high' })
+  const args = JSON.parse(fs.readFileSync(path.join(dir, 'codex.json'), 'utf8'))
+  assert.equal(args[args.indexOf('--model') + 1], 'y')
+  assert.ok(args.includes('model_reasoning_effort="high"'))
 })
 
 test('에이전트: 프롬프트에 이전 대화와 현재 DSL이 들어가고 펜스는 벗긴다', () => {

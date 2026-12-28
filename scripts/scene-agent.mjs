@@ -11,8 +11,6 @@ import path from 'node:path'
 import { ask, assertRequest, fail, MAX_HISTORY, MAX_REPAIRS, providerOf, run } from './agent-cli.mjs'
 import { importedFiles, listScenes, previewScene, scenePath, scenesIn, tokuriHome } from './scene-editor.mjs'
 
-/** 장면을 새로 쓰는 답은 그래프보다 오래 걸린다 */
-const ASK_TIMEOUT = 300_000
 /** 함께 보여 주는 공용 코드 한 파일의 최대 길이 — 넘으면 앞부분만 싣는다(데이터 파일 대비) */
 const MAX_SHARED = 6000
 
@@ -141,7 +139,7 @@ async function diffOf(before, after) {
  * 요구 → 고친 스크립트. validate(code)가 오류 문자열을 돌려주면 에이전트에게 돌려보내 고치게 한다.
  * 끝내 고치지 못하면 error를 함께 돌려준다(적용 여부는 사용자가 정한다).
  */
-export async function generateScene({ provider, messages, file, code, name, problems, system, shared, validate, onStatus, signal }) {
+export async function generateScene({ provider, model, effort, messages, file, code, name, problems, system, shared, validate, onStatus, signal }) {
   providerOf(provider)
   assertRequest(messages)
   const original = String(code ?? '')
@@ -153,8 +151,9 @@ export async function generateScene({ provider, messages, file, code, name, prob
       system,
       prompt: buildScenePrompt({ messages, file, code: current, name, problems: repair ? '' : problems, shared, repair }),
       schema: ANSWER_SCHEMA,
+      model,
+      effort,
       signal,
-      timeout: ASK_TIMEOUT,
     })
     const applied = applyAnswer(current, answer)
     // 고치라고 돌려보냈는데 바꾼 것이 없으면 더 묻지 않는다
@@ -195,13 +194,15 @@ function loadScenePrompt() {
   }
 }
 
-/** POST /api/agent/scene — { provider, messages, file, code, name, problems } */
+/** POST /api/agent/scene — { provider, model, effort, messages, file, code, name, problems } */
 export const sceneGenerator = (root) => async (body, { onStatus, signal }) => {
-  const { provider, messages, file, name } = body
+  const { provider, model, effort, messages, file, name } = body
   const code = String(body.code ?? '')
   scenePath(root, file)
   return generateScene({
     provider,
+    model,
+    effort,
     messages,
     file,
     code,

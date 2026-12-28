@@ -76,7 +76,7 @@ export function cleanDsl(dsl) {
  * 요구 → DSL. validate(dsl)가 오류 문자열을 돌려주면 에이전트에게 돌려보내 고치게 하고,
  * 끝내 고치지 못하면 error를 함께 돌려준다(적용 여부는 사용자가 정한다).
  */
-export async function generateGraph({ provider, messages, spec, system, validate, onStatus, signal }) {
+export async function generateGraph({ provider, model, effort, messages, spec, system, validate, onStatus, signal }) {
   providerOf(provider)
   assertRequest(messages)
 
@@ -87,6 +87,8 @@ export async function generateGraph({ provider, messages, spec, system, validate
       system,
       prompt: buildPrompt({ messages, spec: String(spec ?? ''), repair }),
       schema: ANSWER_SCHEMA,
+      model,
+      effort,
       signal,
     })
     const dsl = cleanDsl(answer.dsl)
@@ -141,10 +143,12 @@ async function validateDsl(server, dsl) {
   }
 }
 
-/** POST /api/agent/graph — { provider, messages, spec } */
+/** POST /api/agent/graph — { provider, model, effort, messages, spec } */
 export const graphGenerator = (server) => async (body, { onStatus, signal }) =>
   generateGraph({
     provider: body.provider,
+    model: body.model,
+    effort: body.effort,
     messages: body.messages,
     spec: body.spec,
     system: await loadSystemPrompt(server),

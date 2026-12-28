@@ -889,7 +889,7 @@ async function handleRequest(server, req, res) {
 
   if (segments[1] === 'agent') {
     const generators = { graph: graphGenerator(server), scene: sceneGenerator(ROOT) }
-    if (await handleAgentRequest(req, res, segments[2], { readBody, sendJson, generators })) return
+    if (await handleAgentRequest(req, res, url, { readBody, sendJson, generators })) return
   }
 
   if (segments[1] === 'scenes') {

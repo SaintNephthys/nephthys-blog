@@ -13,9 +13,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-/** 생성 한 번의 제한 시간 / 상태 확인의 제한 시간 */
-const ASK_TIMEOUT = 180_000
+/**
+ * 생성 한 번의 제한 시간 / 상태·모델 목록 확인의 제한 시간.
+ * effort를 높이면 몇 분씩 걸린다. 화면에 중지 버튼이 있으므로, 멈춘 CLI를 정리할 만큼만 막는다.
+ */
+const ASK_TIMEOUT = 900_000
 const CHECK_TIMEOUT = 15_000
+/** 모델 목록을 다시 받지 않고 쓰는 시간 */
+const MODELS_TTL = 600_000
 /** 오류를 에이전트에게 돌려보내 고치게 하는 횟수 */
 export const MAX_REPAIRS = 2
 /** 프롬프트에 싣는 이전 대화의 수 */
@@ -41,6 +46,8 @@ function parseJson(text) {
 const jsonLines = (text) => text.split('\n').map(parseJson).filter(Boolean)
 
 // ---- CLI별 차이 --------------------------------------------------------------
+// 모델 목록(listModels) — 두 CLI 모두 모델을 부르지 않고 알려 준다. 목록의 첫 항목은 id가 ''인 기본 모델이고,
+// 고르면 CLI에 모델을 지정하지 않는다. efforts는 그 모델이 받는 effort다(없으면 빈 배열).
 
 export const PROVIDERS = {
   claude: {
@@ -49,8 +56,10 @@ export const PROVIDERS = {
     login: 'claude auth login',
     statusArgs: ['auth', 'status'],
     isLoggedIn: ({ code, stdout }) => parseJson(stdout)?.loggedIn ?? code === 0,
-    askArgs: ({ system, schema }) => [
+    askArgs: ({ system, schema, model, effort }) => [
       '-p',
+      ...(model ? ['--model', model] : []),
+      ...(effort ? ['--effort', effort] : []),
       '--output-format', 'json',
       '--json-schema', JSON.stringify(schema),
       '--tools', '',
@@ -59,6 +68,33 @@ export const PROVIDERS = {
       '--no-session-persistence',
       '--system-prompt', system,
     ],
+    // 초기화 응답에 계정 정보도 들어 있다 — 모델만 꺼내 쓴다
+    async listModels() {
+      const { models } = await converse(
+        'claude',
+        [
+          '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+          '--tools', '', '--safe-mode', '--strict-mcp-config', '--no-session-persistence',
+        ],
+        (send) => {
+          send({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })
+          return (e) => (e.type === 'control_response' ? (e.response?.response ?? {}) : null)
+        },
+      )
+      const read = (m) => ({
+        name: m.displayName,
+        description: m.description ?? '',
+        efforts: m.supportedEffortLevels ?? [],
+        defaultEffort: null,
+        older: m.overflow === true,
+      })
+      const preset = models.find((m) => m.value === 'default')
+      return [
+        // 지정하지 않으면 사용자가 Claude Code에서 고른 모델을 쓰므로 이름을 단정하지 않는다
+        { ...read(preset ?? {}), id: '', name: null, description: 'Claude Code에 설정된 모델', older: false },
+        ...models.filter((m) => m !== preset).map((m) => ({ id: m.value, ...read(m) })),
+      ]
+    },
     askInput: ({ prompt }) => prompt,
     readAnswer(stdout) {
       const parsed = parseJson(stdout)
@@ -74,8 +110,10 @@ export const PROVIDERS = {
     login: 'codex login',
     statusArgs: ['login', 'status'],
     isLoggedIn: ({ code }) => code === 0,
-    askArgs: ({ schemaFile }) => [
+    askArgs: ({ schemaFile, model, effort }) => [
       'exec',
+      ...(model ? ['--model', model] : []),
+      ...(effort ? ['-c', `model_reasoning_effort=${JSON.stringify(effort)}`] : []),
       '--json',
       '--ephemeral',
       '--ignore-user-config',
@@ -87,6 +125,31 @@ export const PROVIDERS = {
       '--output-schema', schemaFile,
       '-',
     ],
+    async listModels() {
+      const { data } = await converse('codex', ['app-server'], (send) => {
+        send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'local-editor', title: null, version: '0' } } })
+        return (e) => {
+          if (e.error) throw fail(`Codex 오류: ${e.error.message}`)
+          if (e.id === 1) {
+            send({ method: 'initialized' })
+            send({ id: 2, method: 'model/list', params: { limit: 100 } })
+          }
+          return e.id === 2 ? e.result : null
+        }
+      })
+      const models = data
+        .filter((m) => !m.hidden)
+        .map((m) => ({
+          id: m.model,
+          name: m.displayName,
+          description: m.description ?? '',
+          efforts: (m.supportedReasoningEfforts ?? []).map((e) => e.reasoningEffort),
+          defaultEffort: m.defaultReasoningEffort ?? null,
+          older: false,
+        }))
+      const preset = models.find((m) => data.some((d) => d.isDefault && d.model === m.id)) ?? models[0]
+      return [{ ...preset, id: '' }, ...models]
+    },
     // codex exec에는 시스템 프롬프트 인자가 없어 본문 앞에 붙인다
     askInput: ({ system, prompt }) => `${system}\n\n${prompt}`,
     readAnswer(stdout) {
@@ -147,6 +210,43 @@ export function run(bin, args, { input = '', cwd, env, signal, timeout }) {
   })
 }
 
+/**
+ * 줄마다 JSON을 주고받는 CLI에 묻고, 필요한 답을 받으면 끝낸다.
+ * talk(send)는 줄마다 부를 함수를 돌려준다 — 그 함수가 null이 아닌 값을 돌려주면 그것이 답이다.
+ */
+function converse(bin, args, talk) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'ignore'] })
+    let rest = ''
+    const finish = (settle, value) => {
+      clearTimeout(timer)
+      child.kill()
+      settle(value)
+    }
+    const timer = setTimeout(() => finish(reject, fail('모델 목록을 받지 못했습니다(시간 초과).', 504)), CHECK_TIMEOUT)
+    child.on('error', (err) =>
+      finish(reject, err.code === 'ENOENT' ? fail(`'${bin}' 명령을 찾을 수 없습니다.`) : err),
+    )
+    child.on('close', () => finish(reject, fail('모델 목록을 받지 못했습니다.')))
+    child.stdin.on('error', () => {})
+    const read = talk((message) => child.stdin.write(`${JSON.stringify(message)}\n`))
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => {
+      const lines = (rest + chunk).split('\n')
+      rest = lines.pop()
+      try {
+        for (const line of lines) {
+          const event = parseJson(line)
+          const answer = event && read(event)
+          if (answer) return finish(resolve, answer)
+        }
+      } catch (err) {
+        finish(reject, err)
+      }
+    })
+  })
+}
+
 /** 실행용 빈 폴더 + 응답 스키마 파일 — 끝나면 지운다 */
 async function withWorkDir(schema, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nephthys-agent-'))
@@ -192,11 +292,40 @@ export async function agentStatus() {
   )
 }
 
+const modelCache = new Map()
+
+/** 고를 수 있는 모델과 effort — 모델을 부르지 않는다 */
+export async function agentModels(id, { refresh = false } = {}) {
+  const provider = providerOf(id)
+  const cached = modelCache.get(id)
+  if (cached && !refresh && Date.now() - cached.at < MODELS_TTL) return cached.models
+  let models
+  try {
+    models = await provider.listModels()
+  } catch (err) {
+    if (err.status) throw err
+    // 목록의 형식이 바뀐 새 버전 — 기본 모델로는 계속 쓸 수 있다
+    throw fail(`${provider.name}의 모델 목록을 읽을 수 없습니다: ${err.message}`)
+  }
+  modelCache.set(id, { at: Date.now(), models })
+  return models
+}
+
+/** 요청한 모델과 effort가 목록에 있는지 확인한다 — 목록에 없는 값은 CLI에 넘기지 않는다 */
+export async function chosenModel({ provider, model, effort }) {
+  providerOf(provider)
+  if (!model && !effort) return { model: '', effort: '' }
+  const found = (await agentModels(provider)).find((m) => m.id === (model || ''))
+  if (!found) throw fail(`쓸 수 없는 모델입니다: ${model}`, 400)
+  if (effort && !found.efforts.includes(effort)) throw fail(`${found.name ?? '기본 모델'}에서 쓸 수 없는 effort입니다: ${effort}`, 400)
+  return { model: found.id, effort: effort || '' }
+}
+
 /** 한 번 묻고 schema에 맞는 답을 받는다. schema에는 문자열 reply가 있어야 한다 */
-export async function ask(id, { system, prompt, schema, signal, timeout = ASK_TIMEOUT }) {
+export async function ask(id, { system, prompt, schema, model, effort, signal, timeout = ASK_TIMEOUT }) {
   const p = providerOf(id)
   const res = await withWorkDir(schema, ({ cwd, schemaFile }) =>
-    run(p.bin, p.askArgs({ system, schema, schemaFile }), {
+    run(p.bin, p.askArgs({ system, schema, schemaFile, model, effort }), {
       input: p.askInput({ system, prompt }),
       cwd,
       signal,
@@ -211,14 +340,16 @@ export async function ask(id, { system, prompt, schema, signal, timeout = ASK_TI
 }
 
 /** 실제로 한 번 물어 응답이 오는지 확인한다(로그인 만료·사용량 한도·네트워크까지 드러난다) */
-export async function pingAgent(id, { signal } = {}) {
+export async function pingAgent(id, { model, effort, signal } = {}) {
   const started = Date.now()
   await ask(id, {
     system: '연결 확인용 요청이다. reply에 "ok"만 답한다.',
     schema: PING_SCHEMA,
     prompt: 'ping',
+    model,
+    effort,
     signal,
-    timeout: 60_000,
+    timeout: 120_000,
   })
   return { ms: Date.now() - started }
 }
@@ -250,11 +381,18 @@ export function abortOnClose(res) {
 
 /**
  *   GET  /api/agent/status   설치·로그인 상태
- *   POST /api/agent/ping     { provider } → 실제 응답 확인 { ms }
+ *   GET  /api/agent/models   ?provider=&refresh=1 → 고를 수 있는 모델과 effort { models }
+ *   POST /api/agent/ping     { provider, model, effort } → 실제 응답 확인 { ms }
  *   POST /api/agent/<이름>   generators[이름](body, { onStatus, signal }) → NDJSON (status… → result | error)
  * 처리한 경로면 true.
  */
-export async function handleAgentRequest(req, res, action, { readBody, sendJson, generators }) {
+export async function handleAgentRequest(req, res, url, { readBody, sendJson, generators }) {
+  const action = url.pathname.split('/')[3]
+  if (req.method === 'GET' && action === 'models') {
+    const refresh = url.searchParams.get('refresh') === '1'
+    sendJson(res, 200, { models: await agentModels(url.searchParams.get('provider'), { refresh }) })
+    return true
+  }
   if (req.method === 'GET' && action === 'status') {
     sendJson(res, 200, { agents: await agentStatus() })
     return true
@@ -265,9 +403,10 @@ export async function handleAgentRequest(req, res, action, { readBody, sendJson,
 
   const signal = abortOnClose(res)
   const body = await readBody(req)
+  Object.assign(body, await chosenModel(body))
 
   if (action === 'ping') {
-    sendJson(res, 200, await pingAgent(body.provider, { signal }))
+    sendJson(res, 200, await pingAgent(body.provider, { model: body.model, effort: body.effort, signal }))
     return true
   }
 

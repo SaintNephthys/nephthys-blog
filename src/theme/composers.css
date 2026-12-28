@@ -287,6 +287,51 @@
   background: var(--warn);
 }
 
+.graphdlg__choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.graphdlg__choice label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.graphdlg__choice select {
+  width: 100%;
+  min-width: 0;
+  height: 1.9rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.graphdlg__choice select:disabled {
+  color: var(--text-faint);
+}
+
+.graphdlg__choice-error {
+  margin: 0.4rem 0 0;
+  font-size: 0.75rem;
+  color: var(--danger);
+}
+
+.graphdlg__msg p.graphdlg__msg-by {
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+  color: var(--text-faint);
+}
+
 .graphdlg__conn {
   display: flex;
   align-items: center;

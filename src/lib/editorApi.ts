@@ -213,12 +213,37 @@ export function fetchAgentStatus(): Promise<{ agents: AgentInfo[] }> {
   return request('/api/agent/status')
 }
 
+export interface AgentModel {
+  /** CLI에 넘기는 이름 — 빈 문자열이면 지정하지 않고 기본 모델을 쓴다 */
+  id: string
+  /** 기본 모델의 이름을 알 수 없으면 null */
+  name: string | null
+  description: string
+  /** 이 모델이 받는 effort — 없으면 고를 수 없다 */
+  efforts: string[]
+  /** 고르지 않았을 때 쓰는 effort. 알 수 없으면 null */
+  defaultEffort: string | null
+  /** 이전 세대 모델 */
+  older: boolean
+}
+
+/** 사용자가 고른 모델과 effort — 빈 문자열은 기본값 */
+export interface AgentChoice {
+  model: string
+  effort: string
+}
+
+/** CLI가 알려 주는 모델 목록 — 모델을 부르지 않는다. refresh면 서버의 사본을 쓰지 않고 다시 받는다 */
+export function fetchAgentModels(provider: AgentId, refresh = false): Promise<{ models: AgentModel[] }> {
+  return request(`/api/agent/models?provider=${provider}${refresh ? '&refresh=1' : ''}`)
+}
+
 /** 짧은 요청을 실제로 보내 응답 시간(ms)을 잰다 */
-export function pingAgent(provider: AgentId, signal: AbortSignal): Promise<{ ms: number }> {
+export function pingAgent(provider: AgentId, choice: AgentChoice, signal: AbortSignal): Promise<{ ms: number }> {
   return request('/api/agent/ping', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider }),
+    body: JSON.stringify({ provider, ...choice }),
     signal,
   })
 }
@@ -242,7 +267,7 @@ export interface AgentAnswer {
 
 export type AgentPhase = { phase: 'generate' } | { phase: 'repair'; attempt: number }
 
-export interface AgentRequest {
+export interface AgentRequest extends AgentChoice {
   provider: AgentId
   messages: AgentChatMessage[]
   /** 지금 편집 중인 내용 */
@@ -280,13 +305,13 @@ async function askAgent<T>(kind: string, body: object, onPhase: (phase: AgentPha
 
 /** 요구 → 그래프 DSL (scripts/graph-agent.mjs) */
 export async function askGraphAgent(
-  { provider, messages, source }: AgentRequest,
+  { provider, model, effort, messages, source }: AgentRequest,
   onPhase: (phase: AgentPhase) => void,
   signal: AbortSignal,
 ): Promise<AgentAnswer> {
   const { reply, dsl, error } = await askAgent<{ reply: string; dsl: string | null; error: string | null }>(
     'graph',
-    { provider, messages: messages.map(({ role, text, source: dsl }) => ({ role, text, dsl })), spec: source },
+    { provider, model, effort, messages: messages.map(({ role, text, source: dsl }) => ({ role, text, dsl })), spec: source },
     onPhase,
     signal,
   )
@@ -295,7 +320,7 @@ export async function askGraphAgent(
 
 /** 요구 → 고친 장면 스크립트 (scripts/scene-agent.mjs). problems는 지금 스크립트의 검사 결과 */
 export async function askSceneAgent(
-  { provider, messages, source, ...scene }: AgentRequest & { file: string; name: string; problems: string },
+  { messages, source, ...rest }: AgentRequest & { file: string; name: string; problems: string },
   onPhase: (phase: AgentPhase) => void,
   signal: AbortSignal,
 ): Promise<AgentAnswer> {
@@ -307,7 +332,7 @@ export async function askSceneAgent(
   }>(
     'scene',
     // 지금 스크립트를 함께 보내므로 이전 답의 전문은 싣지 않는다
-    { provider, messages: messages.map(({ role, text }) => ({ role, text })), code: source, ...scene },
+    { ...rest, messages: messages.map(({ role, text }) => ({ role, text })), code: source },
     onPhase,
     signal,
   )
