@@ -752,6 +752,7 @@ function EditorPage() {
                   initialContent={seed.content}
                   onChange={(content) => updateForm({ content })}
                   assetBase={assetBase}
+                  postSlug={savedSlug}
                   onUploadImages={(files) => void uploadImages(files)}
                   onOpenDrawing={(name) => setDraw({ initialFile: name })}
                   handleRef={richRef}

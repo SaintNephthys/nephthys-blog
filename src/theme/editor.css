@@ -236,6 +236,7 @@
   color: var(--text);
   font-size: 0.875rem;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -433,6 +434,8 @@
 }
 
 .rgraph:hover .rgraph__chips,
+.rtokuri:hover .rgraph__chips,
+.rtokuri.ProseMirror-selectednode .rgraph__chips,
 .rgraph.is-selected .rgraph__chips {
   opacity: 1;
 }
@@ -1099,7 +1102,9 @@
 }
 
 /* Tokuri 장면 (tokuriNode) — 그림은 공개 페이지와 같고, 이름표는 에디터에서만 보인다 */
+
 .rtokuri {
+  position: relative;
   margin: 0 0 1rem;
   border-radius: var(--radius-s);
 }

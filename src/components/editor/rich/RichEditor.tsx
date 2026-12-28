@@ -5,11 +5,12 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import GraphComposer from '../GraphComposer'
+import SceneComposer from '../SceneComposer'
 import { CodeBlock } from './codeBlock'
 import { RichEditorContext, type RichEditorEnv } from './context'
 import { GraphNode, MathBlock, MathInline, PostImage } from './nodes'
 import RichToolbar from './RichToolbar'
-import { TokuriScene } from './tokuriNode'
+import { applyScenes, sceneTags, TokuriScene, type SceneUse } from './tokuriNode'
 
 export interface RichEditorHandle {
   /** 커서 위치에 이미지(게시물 이미지 디렉터리 기준 파일명) 삽입 */
@@ -23,6 +24,8 @@ interface RichEditorProps {
   initialContent: string
   onChange: (html: string) => void
   assetBase: string
+  /** 저장된 글의 주소 — 저장하기 전인 새 글은 null */
+  postSlug: string | null
   /** 이미지 파일 업로드 위임 — 업로드 후 handle.insertImage로 삽입된다 */
   onUploadImages: (files: File[]) => void
   onOpenDrawing: (fileName: string | null) => void
@@ -38,6 +41,7 @@ function RichEditor({
   initialContent,
   onChange,
   assetBase,
+  postSlug,
   onUploadImages,
   onOpenDrawing,
   handleRef,
@@ -46,6 +50,8 @@ function RichEditor({
     initialSpec?: string
     apply: (spec: string) => void
   } | null>(null)
+  // 애니메이션 작성 창 — target이 있으면 그 장면을 고치고, 없으면 커서 자리에 넣는다
+  const [sceneDlg, setSceneDlg] = useState<{ target: { pos: number; use: SceneUse } | null } | null>(null)
 
   // useEditor 옵션은 생성 시점에 고정되므로 콜백은 ref로 최신값을 참조한다
   const onChangeRef = useRef(onChange)
@@ -68,7 +74,7 @@ function RichEditor({
       MathInline,
       MathBlock,
       GraphNode,
-      TokuriScene,
+      TokuriScene.configure({ onEdit: (pos, use) => setSceneDlg({ target: { pos, use } }) }),
       Placeholder.configure({ placeholder: '내용을 입력하세요…  (이미지는 붙여넣기·끌어다 놓기로 추가)' }),
     ],
     content: initialContent,
@@ -129,6 +135,7 @@ function RichEditor({
           onInsertGraph={() =>
             setGraphDlg({ apply: (spec) => editor.chain().focus().leaveMath().insertGraph(spec).run() })
           }
+          onInsertScene={() => setSceneDlg({ target: null })}
           onOpenDrawing={() => onOpenDrawing(null)}
         />
         <EditorContent editor={editor} />
@@ -138,6 +145,15 @@ function RichEditor({
           initialSpec={graphDlg.initialSpec}
           onApply={graphDlg.apply}
           onClose={() => setGraphDlg(null)}
+        />
+      )}
+      {sceneDlg && (
+        <SceneComposer
+          initial={sceneDlg.target?.use ?? null}
+          postSlug={postSlug}
+          postScenes={() => sceneTags(editor)}
+          onApply={(use, built) => applyScenes(editor, sceneDlg.target?.pos ?? null, use, built)}
+          onClose={() => setSceneDlg(null)}
         />
       )}
     </RichEditorContext.Provider>

@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
-const SCENES = 'content/scenes'
+export const SCENES = 'content/scenes'
 
 // 재생 데이터 속성에 > 나 name= 이 들어 있어도 헷갈리지 않도록 속성을 하나씩 읽는다
 const TAG_RE = /<tokuri-scene((?:\s+[\w:-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)/g
@@ -39,7 +39,7 @@ function listFiles(dir) {
 }
 
 /** 상대 경로 import가 가리키는 파일. 장면 폴더 밖이거나 없으면 null */
-function resolveImport(from, spec, scenesDir) {
+export function resolveImport(from, spec, scenesDir) {
   const base = path.resolve(path.dirname(from), spec)
   if (!base.startsWith(scenesDir + path.sep)) return null
   const candidates = [base, `${base}.ts`, `${base}.js`, path.join(base, 'index.ts'), path.join(base, 'index.js')]

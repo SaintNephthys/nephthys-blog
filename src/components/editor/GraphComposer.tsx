@@ -1,7 +1,8 @@
-import { useDeferredValue, useState } from 'react'
+import { useCallback, useDeferredValue, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { askGraphAgent } from '../../lib/editorApi'
 import FunctionGraph from '../post/graph/FunctionGraph'
-import GraphAgentChat from './GraphAgentChat'
+import AgentChat, { type AgentChatLabels } from './AgentChat'
 import { PRESET_TOPICS } from './graphPresets'
 import { useBackdropClose } from './useBackdropClose'
 
@@ -10,7 +11,7 @@ import { useBackdropClose } from './useBackdropClose'
  * DSL(수학 문장) 개정에 맞춰 속성 조합 폼이 아니라 **문장 템플릿 팔레트**다:
  * 항목을 클릭하면 편집 버퍼에 문장이 추가되고, 버퍼는 직접 편집할 수 있으며
  * 아래 미리보기가 게시물과 같은 FunctionGraph로 즉시 그려진다.
- * 제목 줄의 'AI 채팅' 토글은 오른쪽에 채팅 열(GraphAgentChat)을 펼친다 — 로컬 에이전트가 버퍼를 대신 작성한다.
+ * 제목 줄의 'AI 채팅' 토글은 오른쪽에 채팅 열(AgentChat)을 펼친다 — 로컬 에이전트가 버퍼를 대신 작성한다.
  * 적용 시 DSL 텍스트를 넘기고, 에디터가 그래프 노드(<pre data-graph>)로 삽입·갱신한다.
  *
  * 자기 일관 원칙(구 카탈로그에서 계승): 항목 하나만 넣어도 파싱 가능한 문장이
@@ -186,6 +187,19 @@ const GROUPS: GroupDef[] = [
 /** 손대지 않은 프리셋인지 — 다른 프리셋을 고르면 덧붙이지 않고 바꿔 넣어도 잃는 내용이 없다 */
 const PRESET_SPECS = new Set(PRESET_TOPICS.flatMap((t) => t.items.map((p) => p.spec)))
 
+const CHAT_LABELS: AgentChatLabels = {
+  sourceObject: 'DSL을',
+  error: '문법 오류',
+  detail: 'DSL 보기',
+  intro: '그리고 싶은 그래프를 말로 설명하면 DSL을 작성해 미리보기에 적용합니다. 지금 DSL을 고쳐 달라고 할 수도 있습니다.',
+  placeholder: '예: 원 위를 도는 점과 sin 곡선을 나란히 보여줘',
+  examples: [
+    'sin x와 cos x를 한 화면에 그리고, 슬라이더로 위상을 바꾸게 해줘',
+    '포물선 위의 점을 움직이며 접선과 기울기를 보여줘',
+    '두 공간 벡터의 외적을 3차원으로 보여줘',
+  ],
+}
+
 const CHAT_OPEN_KEY = 'nephthys-graph-chat-open'
 
 function storedChatOpen(): boolean {
@@ -213,6 +227,7 @@ function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
   // 타이핑 중 매 키 입력마다 그래프를 다시 그리지 않도록 미리보기는 지연 값으로
   const preview = useDeferredValue(buffer.trim())
   const editing = initialSpec !== undefined
+  const getSource = useCallback(() => buffer, [buffer])
   const backdrop = useBackdropClose(onClose)
 
   const group = GROUPS.find((g) => g.key === groupKey) ?? GROUPS[0]
@@ -329,7 +344,15 @@ function GraphComposer({ initialSpec, onApply, onClose }: GraphComposerProps) {
               )}
             </div>
           </section>
-          {chatMounted && <GraphAgentChat hidden={!chatOpen} spec={buffer} onSpec={setBuffer} />}
+          {chatMounted && (
+            <AgentChat
+              hidden={!chatOpen}
+              labels={CHAT_LABELS}
+              getSource={getSource}
+              onSource={setBuffer}
+              ask={askGraphAgent}
+            />
+          )}
         </div>
         <div className="graphdlg__footer">
           <button type="button" className="btn" onClick={onClose}>

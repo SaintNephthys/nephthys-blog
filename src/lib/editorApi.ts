@@ -193,7 +193,7 @@ export function deploy(message: string): Promise<{ log: string[] }> {
   })
 }
 
-// ---- 그래프 AI 채팅 (scripts/graph-agent.mjs) ------------------------------------
+// ---- AI 채팅 (scripts/agent-cli.mjs) ------------------------------------
 
 export type AgentId = 'claude' | 'codex'
 
@@ -226,26 +226,32 @@ export function pingAgent(provider: AgentId, signal: AbortSignal): Promise<{ ms:
 export interface AgentChatMessage {
   role: 'user' | 'assistant'
   text: string
-  dsl?: string | null
+  /** 도우미가 작성한 결과 전문 (그래프 DSL 또는 장면 스크립트) */
+  source?: string | null
 }
 
-export interface AgentGraphResult {
+/** 채팅의 답 — source는 고친 결과 전문, 바꿀 필요가 없는 답이면 null */
+export interface AgentAnswer {
   reply: string
-  /** 그래프를 바꿀 필요가 없는 답이면 null */
-  dsl: string | null
-  /** 고치기를 반복해도 남은 문법 오류 */
+  source: string | null
+  /** 고치기를 반복해도 남은 오류 */
   error: string | null
+  /** 답에 펼쳐 볼 내용 — 없으면 source */
+  detail?: string | null
 }
 
 export type AgentPhase = { phase: 'generate' } | { phase: 'repair'; attempt: number }
 
-/** 요구 → DSL. 진행 단계는 onPhase로, 결과는 반환값으로 받는다. signal로 중지하면 CLI도 끝난다 */
-export async function askGraphAgent(
-  body: { provider: AgentId; messages: AgentChatMessage[]; spec: string },
-  onPhase: (phase: AgentPhase) => void,
-  signal: AbortSignal,
-): Promise<AgentGraphResult> {
-  const res = await fetch('/api/agent/graph', {
+export interface AgentRequest {
+  provider: AgentId
+  messages: AgentChatMessage[]
+  /** 지금 편집 중인 내용 */
+  source: string
+}
+
+/** NDJSON 요청 — 진행 단계는 onPhase로, 결과는 반환값으로 받는다. signal로 중지하면 CLI도 끝난다 */
+async function askAgent<T>(kind: string, body: object, onPhase: (phase: AgentPhase) => void, signal: AbortSignal): Promise<T> {
+  const res = await fetch(`/api/agent/${kind}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -255,10 +261,7 @@ export async function askGraphAgent(
     const data = (await res.json().catch(() => ({}))) as { error?: string }
     throw new Error(data.error ?? `요청 실패 (${res.status})`)
   }
-  type Event =
-    | ({ type: 'status' } & AgentPhase)
-    | ({ type: 'result' } & AgentGraphResult)
-    | { type: 'error'; error: string }
+  type Event = ({ type: 'status' } & AgentPhase) | ({ type: 'result' } & T) | { type: 'error'; error: string }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let rest = ''
   for (;;) {
@@ -273,4 +276,128 @@ export async function askGraphAgent(
       else return event
     }
   }
+}
+
+/** 요구 → 그래프 DSL (scripts/graph-agent.mjs) */
+export async function askGraphAgent(
+  { provider, messages, source }: AgentRequest,
+  onPhase: (phase: AgentPhase) => void,
+  signal: AbortSignal,
+): Promise<AgentAnswer> {
+  const { reply, dsl, error } = await askAgent<{ reply: string; dsl: string | null; error: string | null }>(
+    'graph',
+    { provider, messages: messages.map(({ role, text, source: dsl }) => ({ role, text, dsl })), spec: source },
+    onPhase,
+    signal,
+  )
+  return { reply, source: dsl, error }
+}
+
+/** 요구 → 고친 장면 스크립트 (scripts/scene-agent.mjs). problems는 지금 스크립트의 검사 결과 */
+export async function askSceneAgent(
+  { provider, messages, source, ...scene }: AgentRequest & { file: string; name: string; problems: string },
+  onPhase: (phase: AgentPhase) => void,
+  signal: AbortSignal,
+): Promise<AgentAnswer> {
+  const { reply, code, diff, error } = await askAgent<{
+    reply: string
+    code: string | null
+    diff: string | null
+    error: string | null
+  }>(
+    'scene',
+    // 지금 스크립트를 함께 보내므로 이전 답의 전문은 싣지 않는다
+    { provider, messages: messages.map(({ role, text }) => ({ role, text })), code: source, ...scene },
+    onPhase,
+    signal,
+  )
+  return { reply, source: code, error, detail: diff }
+}
+
+// ---- 애니메이션 작성 창 (scripts/scene-editor.mjs) ----------------------------------
+
+export interface SceneFile {
+  /** content/scenes 기준 경로 */
+  file: string
+  scenes: { name: string; line: number; description: string }[]
+}
+
+/** 그림을 정하는 태그 속성 */
+export interface SceneTag {
+  name: string
+  background: string | null
+}
+
+export interface SceneProblem {
+  code: string
+  severity: 'error' | 'warning' | 'info'
+  message: string
+  hint?: string
+  file?: string
+  line?: number
+  /** 공용 함수에서 난 문제면 장면에서 그 함수를 부른 자리 */
+  caller?: { file: string; line: number }
+}
+
+export interface ScenePreview {
+  ok: boolean
+  /** 그림과 재생 데이터가 든 <tokuri-scene> 태그 */
+  html: string | null
+  /** 길이(초) — 정지 그림이면 null */
+  duration: number | null
+  diagnostics: SceneProblem[]
+}
+
+export interface SceneBuild {
+  ok: boolean
+  version: string | null
+  /** 요청한 태그 순서대로. 만들지 않은 것은 null */
+  built: (string | null)[]
+  diagnostics: SceneProblem[]
+}
+
+export interface StalePosts {
+  ok: boolean
+  posts: { slug: string; title: string }[]
+  diagnostics: SceneProblem[]
+}
+
+const postJson = <T>(url: string, body: object, signal?: AbortSignal): Promise<T> =>
+  request(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+
+export function listScenes(): Promise<{ files: SceneFile[] }> {
+  return request('/api/scenes')
+}
+
+export function getSceneFile(file: string): Promise<{ code: string; version: string }> {
+  return request(`/api/scenes/file?path=${encodeURIComponent(file)}`)
+}
+
+/** 저장하지 않고 실행해 본다. tag가 null이면 검사만 한다 */
+export function previewScene(
+  body: { file: string; code: string; tag: SceneTag | null },
+  signal: AbortSignal,
+): Promise<ScenePreview> {
+  return postJson('/api/scenes/preview', body, signal)
+}
+
+/** 검사를 통과하면 스크립트를 저장하고 태그마다 장면을 만든다 */
+export function buildScenes(body: {
+  file: string
+  code: string
+  baseVersion: string | null
+  force?: boolean
+  tags: SceneTag[]
+}): Promise<SceneBuild> {
+  return postJson('/api/scenes/build', body)
+}
+
+/** 저장된 스크립트와 그림이 다른 글 목록. write면 다시 만든다. exclude는 열려 있는 글의 주소 */
+export function rebuildPosts(body: { exclude: string | null; write: boolean }): Promise<StalePosts> {
+  return postJson('/api/scenes/posts', body)
 }

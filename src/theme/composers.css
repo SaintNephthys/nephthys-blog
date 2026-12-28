@@ -1,5 +1,5 @@
 /* ============================================================
-   그래프 삽입 창(GraphComposer)·도형 작성기(DrawComposer) — 에디터(dev) 전용
+   그래프 삽입 창(GraphComposer)·애니메이션 작성 창(SceneComposer)·도형 작성기(DrawComposer) — 에디터(dev) 전용
    ============================================================ */
 
 /* ============================================================
@@ -213,7 +213,7 @@
   border-top: 1px solid var(--border);
 }
 
-/* AI 채팅 열 (GraphAgentChat) */
+/* AI 채팅 열 (AgentChat) */
 .graphdlg--chat .graphdlg__cols {
   grid-template-columns: 11rem 14rem minmax(0, 1fr) 22rem;
 }
@@ -525,6 +525,269 @@
 
   .graphdlg__live {
     overflow: visible;
+  }
+}
+
+/* ============================================================
+   애니메이션 작성 창 (SceneComposer) — |스크립트 목록|편집|미리보기|(AI 채팅)|. 틀은 graphdlg를 함께 쓴다
+   ============================================================ */
+.scenedlg {
+  width: min(1560px, 96vw);
+  height: min(900px, 94vh);
+  height: min(900px, 94dvh);
+}
+
+.scenedlg .graphdlg__cols {
+  grid-template-columns: 13rem minmax(0, 1.1fr) minmax(0, 1fr);
+}
+
+.scenedlg--chat .graphdlg__cols {
+  grid-template-columns: 12rem minmax(0, 1.1fr) minmax(0, 1fr) 21rem;
+}
+
+.scenedlg__search {
+  width: 100%;
+  height: 1.9rem;
+  margin-bottom: 0.4rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.8125rem;
+}
+
+.scenedlg__new {
+  width: 100%;
+  height: 1.9rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.8125rem;
+}
+
+.scenedlg__list strong {
+  overflow-wrap: anywhere;
+}
+
+.scenedlg__scenes {
+  margin: 0 0 0.6rem;
+  padding: 0 0 0 0.6rem;
+  list-style: none;
+}
+
+.scenedlg__scenes button {
+  display: block;
+  width: 100%;
+  padding: 0.2rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.scenedlg__scenes button:hover {
+  background: var(--bg-hover);
+}
+
+.scenedlg__scenes button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.scenedlg__none {
+  margin: 0;
+  padding: 1rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--text-faint);
+}
+
+.scenedlg .scenedlg__code {
+  border-right: 1px solid var(--border);
+}
+
+/* 줄 번호와 편집 칸은 같은 글꼴·줄 높이를 써야 줄이 맞는다 */
+.scenedlg__editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-m);
+  background: var(--code-bg);
+  overflow: hidden;
+}
+
+.scenedlg__editor:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.scenedlg__editor pre,
+.scenedlg__editor textarea {
+  margin: 0;
+  padding: 0.6rem 0.6rem 2rem;
+  border: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.25rem;
+  tab-size: 2;
+}
+
+.scenedlg__editor pre {
+  flex: none;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  color: var(--text-faint);
+  text-align: right;
+  user-select: none;
+}
+
+.scenedlg__editor textarea {
+  flex: 1;
+  min-width: 0;
+  color: var(--heading);
+  white-space: pre;
+  resize: none;
+  outline: none;
+}
+
+.scenedlg__side h4 span {
+  margin-left: 0.4rem;
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+.scenedlg__stage {
+  flex: none;
+  border-radius: var(--radius-m);
+  overflow: hidden;
+}
+
+.scenedlg__stage--old {
+  opacity: 0.55;
+}
+
+.scenedlg__flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  font-size: 0.8125rem;
+}
+
+.scenedlg__flags label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.scenedlg__problems {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scenedlg__problem {
+  margin-bottom: 0.4rem;
+  padding: 0.45rem 0.65rem;
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--bg-subtle);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.scenedlg__problem--error {
+  border-left-color: var(--danger);
+}
+
+.scenedlg__problem--warning {
+  border-left-color: var(--warn);
+}
+
+.scenedlg__problem button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.scenedlg__problem p {
+  margin: 0.15rem 0 0;
+  white-space: pre-wrap;
+}
+
+.scenedlg__problem p.scenedlg__hint {
+  color: var(--text-muted);
+}
+
+.scenedlg__footer {
+  align-items: center;
+}
+
+.scenedlg__message {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.scenedlg__message--bad {
+  color: var(--danger);
+}
+
+.scenedlg__after {
+  max-width: 28rem;
+  text-align: left;
+}
+
+.scenedlg__after ul {
+  max-height: 12rem;
+  margin: 0 0 0.75rem;
+  padding-left: 1.2rem;
+  overflow-y: auto;
+  font-size: 0.875rem;
+}
+
+.scenedlg__after-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* 네 열을 다 놓기 좁으면 채팅을 펼친 동안 목록을 접는다 */
+@media (max-width: 1240px) {
+  .scenedlg--chat .graphdlg__cols {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 20rem;
+  }
+
+  .scenedlg--chat .scenedlg__list {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .scenedlg .graphdlg__cols {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+  }
+
+  .scenedlg__list {
+    max-height: 14rem;
+    overflow-y: auto;
+  }
+
+  .scenedlg__editor {
+    flex: none;
+    height: 24rem;
   }
 }
 

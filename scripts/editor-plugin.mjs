@@ -33,7 +33,8 @@
  *   DELETE /api/profile              프로필 이미지 삭제 → 기본 이미지로 복귀
  *   GET    /api/deploy/preview       배포 시 공개 상태가 바뀌는 게시물 + 함께 올라가는 파일·커밋 목록
  *   POST   /api/deploy               git add → commit → push (Actions가 배포)
- *   *      /api/agent/*              그래프 작성 창의 AI 채팅 (graph-agent.mjs)
+ *   *      /api/scenes/*             애니메이션 작성 창 — 장면 스크립트 읽기·미리보기·빌드 (scene-editor.mjs)
+ *   *      /api/agent/*              그래프·애니메이션 작성 창의 AI 채팅 (agent-cli.mjs)
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -56,8 +57,11 @@ import {
   parsePostFile,
   readCategoryNames,
 } from './build-posts.mjs'
-import { handleAgentRequest } from './graph-agent.mjs'
+import { handleAgentRequest } from './agent-cli.mjs'
+import { graphGenerator } from './graph-agent.mjs'
 import { referencedImages, renameImageRefs } from './post-html.mjs'
+import { sceneGenerator } from './scene-agent.mjs'
+import { handleSceneRequest } from './scene-editor.mjs'
 import { applySceneTracking, planSceneTracking } from './scene-tracking.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -884,7 +888,12 @@ async function handleRequest(server, req, res) {
   }
 
   if (segments[1] === 'agent') {
-    if (await handleAgentRequest(server, req, res, segments[2], { readBody, sendJson })) return
+    const generators = { graph: graphGenerator(server), scene: sceneGenerator(ROOT) }
+    if (await handleAgentRequest(req, res, segments[2], { readBody, sendJson, generators })) return
+  }
+
+  if (segments[1] === 'scenes') {
+    if (await handleSceneRequest(ROOT, req, res, url, { readBody, sendJson, onSaved: trackScenes })) return
   }
 
   return sendJson(res, 404, { error: 'unknown endpoint' })

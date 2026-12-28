@@ -1,9 +1,10 @@
 /**
  * Tokuri 장면 노드 — <tokuri-scene name="장면" background? loop? controls? paused? style? data-tokuri?>SVG</tokuri-scene>.
- * 그림(SVG)과 재생 데이터(data-tokuri)는 로컬에서 `tokuri build content/posts --in-place`가 채운다. 에디터는 만들지 않고,
+ * 그림(SVG)과 재생 데이터(data-tokuri)는 애니메이션 작성 창(SceneComposer)이나 `tokuri build content/posts --in-place`가 채운다.
  * 다시 저장해도 태그와 이미 채워진 내용이 남도록 그대로 왕복시킨다. 편집 화면에는 정지 그림만 보여 준다.
  */
-import { mergeAttributes, Node } from '@tiptap/core'
+import { mergeAttributes, Node, type Editor } from '@tiptap/core'
+import type { SceneTag } from '../../../lib/editorApi'
 
 /** Tokuri가 내보내는 태그와 속성만 — 붙여넣은 HTML의 스크립트·이벤트 속성이 에디터에서 실행되지 않게 한다 */
 const ALLOWED: Record<string, readonly string[]> = {
@@ -37,6 +38,62 @@ function toElement(attrs: Record<string, string>, svg: string): HTMLElement {
   return host
 }
 
+/** 글에서 장면을 쓰는 방법 — 노드 속성 가운데 사람이 정하는 것 */
+export interface SceneUse extends SceneTag {
+  loop: boolean
+  controls: boolean
+  paused: boolean
+}
+
+/** 빌드가 채우는 속성 */
+function builtAttrs(html: string) {
+  const tpl = document.createElement('template')
+  tpl.innerHTML = html
+  const el = tpl.content.querySelector('tokuri-scene')
+  if (!el) throw new Error('만든 장면을 읽을 수 없습니다.')
+  return { style: el.getAttribute('style'), 'data-tokuri': el.getAttribute('data-tokuri'), svg: readSvg(el) }
+}
+
+/** 빌드한 HTML → 재생할 수 있는 요소 (작성 창의 미리보기) */
+export function sceneElement(use: SceneUse, html: string): HTMLElement {
+  const { svg, ...built } = builtAttrs(html)
+  const attrs: Record<string, string> = { name: use.name }
+  for (const key of ['loop', 'controls', 'paused'] as const) if (use[key]) attrs[key] = ''
+  for (const [key, value] of Object.entries(built)) if (value !== null) attrs[key] = value
+  return toElement(attrs, svg)
+}
+
+/** 글에 있는 장면들. 같은 그림은 한 번만 */
+export function sceneTags(editor: Editor): SceneTag[] {
+  const found = new Map<string, SceneTag>()
+  editor.state.doc.descendants(({ type, attrs }) => {
+    if (type.name === 'tokuriScene' && attrs.name)
+      found.set(`${attrs.name}|${attrs.background}`, { name: attrs.name, background: attrs.background })
+  })
+  return [...found.values()]
+}
+
+/**
+ * 만든 장면을 글에 넣는다 — pos의 장면을 use로 바꾸고(null이면 커서 자리에 새로 넣고), 같은 그림을 쓰는 나머지도 바꾼다.
+ * built의 첫 항목이 use의 그림이다.
+ */
+export function applyScenes(editor: Editor, pos: number | null, use: SceneUse, built: { tag: SceneTag; html: string }[]) {
+  const made = new Map(built.map(({ tag, html }) => [`${tag.name}|${tag.background}`, builtAttrs(html)]))
+  const own = { ...use, ...made.get(`${use.name}|${use.background}`) }
+  editor
+    .chain()
+    .command(({ tr }) => {
+      tr.doc.descendants((node, at) => {
+        if (node.type.name !== 'tokuriScene') return
+        const next = at === pos ? own : made.get(`${node.attrs.name}|${node.attrs.background}`)
+        if (next) tr.setNodeMarkup(at, undefined, { ...node.attrs, ...next })
+      })
+      return true
+    })
+    .run()
+  if (pos === null) editor.chain().focus().leaveMath().insertContent({ type: 'tokuriScene', attrs: own }).run()
+}
+
 const optional = (name: string) => ({
   default: null,
   parseHTML: (el: HTMLElement) => el.getAttribute(name),
@@ -50,12 +107,21 @@ const flag = (name: string) => ({
   renderHTML: (attrs: Record<string, unknown>) => (attrs[name] ? { [name]: '' } : {}),
 })
 
-export const TokuriScene = Node.create({
+export interface TokuriSceneOptions {
+  /** '애니메이션 편집'을 눌렀을 때 */
+  onEdit: (pos: number, use: SceneUse) => void
+}
+
+export const TokuriScene = Node.create<TokuriSceneOptions>({
   name: 'tokuriScene',
   group: 'block',
   atom: true,
   selectable: true,
   draggable: true,
+
+  addOptions() {
+    return { onEdit: () => {} }
+  },
 
   addAttributes() {
     return {
@@ -78,10 +144,29 @@ export const TokuriScene = Node.create({
     return toElement(HTMLAttributes, node.attrs.svg)
   },
 
+  // React 노드 뷰를 쓰지 않는다 — 큰 재생 데이터가 prop으로 넘어가 개발용 React의 성능 기록에 쌓인다
   addNodeView() {
-    return ({ node, HTMLAttributes }) => {
+    return ({ node, HTMLAttributes, editor, getPos }) => {
       const dom = document.createElement('div')
       dom.className = 'rtokuri'
+      const chips = document.createElement('div')
+      chips.className = 'rgraph__chips'
+      const chip = (label: string, run: (pos: number) => void) => {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = label
+        button.addEventListener('click', () => {
+          const pos = getPos()
+          if (pos !== undefined) run(pos)
+        })
+        chips.append(button)
+      }
+      chip('애니메이션 편집', (pos) => {
+        const { name, background, loop, controls, paused } = node.attrs
+        this.options.onEdit(pos, { name, background, loop, controls, paused })
+      })
+      chip('삭제', (pos) => editor.commands.deleteRange({ from: pos, to: pos + node.nodeSize }))
+      dom.append(chips)
       const attrs = mergeAttributes(HTMLAttributes)
       // 재생 데이터가 없으면 재생기가 정지 그림만 보여 준다 — 편집 중에 움직이거나 버튼이 클릭을 가로채지 않는다
       delete attrs['data-tokuri']
@@ -90,9 +175,9 @@ export const TokuriScene = Node.create({
       caption.className = 'rtokuri__caption'
       caption.textContent = node.attrs.svg
         ? `Tokuri 장면 · ${node.attrs.name}`
-        : `Tokuri 장면 · ${node.attrs.name || '(이름 없음)'} — tokuri build를 실행하면 그림이 채워집니다`
+        : `Tokuri 장면 · ${node.attrs.name || '(이름 없음)'} — 애니메이션 편집에서 빌드하면 그림이 채워집니다`
       dom.append(caption)
-      return { dom }
+      return { dom, stopEvent: (event) => chips.contains(event.target as globalThis.Node) }
     }
   },
 })

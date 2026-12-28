@@ -1,26 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  askGraphAgent,
   fetchAgentStatus,
   pingAgent,
+  type AgentAnswer,
   type AgentChatMessage,
   type AgentId,
   type AgentInfo,
   type AgentPhase,
+  type AgentRequest,
 } from '../../lib/editorApi'
 
 /**
- * 그래프 작성 창의 AI 채팅 — 로컬 Claude Code / Codex CLI에 요구를 보내 DSL을 받는다.
- * 받은 DSL은 편집 버퍼에 바로 적용해 미리보기로 보여 주고, 답마다 적용·되돌리기를 둔다.
- * 기다리는 동안 사용자가 버퍼를 고쳤거나 문법 오류가 남은 DSL은 덮어쓰지 않고 버튼으로만 적용한다.
+ * 작성 창(그래프·애니메이션)의 AI 채팅 — 로컬 Claude Code / Codex CLI에 요구를 보내 DSL이나 스크립트를 받는다.
+ * 받은 결과는 편집 버퍼에 바로 적용해 미리보기로 보여 주고, 답마다 적용·되돌리기를 둔다.
+ * 기다리는 동안 사용자가 버퍼를 고쳤거나 오류가 남은 결과는 덮어쓰지 않고 버튼으로만 적용한다.
  */
 
 interface ChatEntry extends AgentChatMessage {
   id: number
   /** 이 답을 적용하기 직전의 버퍼 — 되돌리기용 */
   before?: string
-  /** DSL에 남은 문법 오류 */
-  dslError?: string | null
+  /** 결과에 남은 오류 */
+  sourceError?: string | null
+  detail?: string | null
   /** 자동 적용을 건너뛴 이유 */
   notice?: string
   /** 답 대신 받은 요청 오류 — 다음 요청의 대화에는 싣지 않는다 */
@@ -30,12 +32,6 @@ interface ChatEntry extends AgentChatMessage {
 type Ping = { state: 'checking' } | { state: 'ok'; ms: number } | { state: 'fail'; error: string }
 
 const PROVIDER_KEY = 'nephthys-graph-agent'
-
-const EXAMPLES = [
-  'sin x와 cos x를 한 화면에 그리고, 슬라이더로 위상을 바꾸게 해줘',
-  '포물선 위의 점을 움직이며 접선과 기울기를 보여줘',
-  '두 공간 벡터의 외적을 3차원으로 보여줘',
-]
 
 function storedProvider(): AgentId {
   try {
@@ -65,14 +61,31 @@ function toneOf(agent: AgentInfo | undefined, ping: Ping | undefined): string {
   return 'ok'
 }
 
-interface GraphAgentChatProps {
-  hidden: boolean
-  /** 현재 편집 버퍼 */
-  spec: string
-  onSpec: (spec: string) => void
+/** 작성 창마다 다른 문구 */
+export interface AgentChatLabels {
+  /** 조사까지 붙인 이름 — "DSL을", "스크립트를" */
+  sourceObject: string
+  /** 오류의 종류 — "문법 오류", "오류" */
+  error: string
+  detail: string
+  intro: string
+  placeholder: string
+  examples: readonly string[]
 }
 
-function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
+interface AgentChatProps {
+  hidden: boolean
+  labels: AgentChatLabels
+  /**
+   * 현재 편집 버퍼. 문자열 대신 함수로 받는다 — 입력마다 바뀌는 큰 문자열을 prop으로 넘기면
+   * 개발용 React가 이전·새 값을 성능 기록에 통째로 쌓는다. 버퍼가 바뀌면 함수도 바뀌어야 한다(useCallback)
+   */
+  getSource: () => string
+  onSource: (source: string) => void
+  ask: (request: AgentRequest, onPhase: (phase: AgentPhase) => void, signal: AbortSignal) => Promise<AgentAnswer>
+}
+
+function AgentChat({ hidden, labels, getSource, onSource, ask }: AgentChatProps) {
   const [provider, setProvider] = useState<AgentId>(storedProvider)
   const [agents, setAgents] = useState<AgentInfo[] | null>(null)
   const [statusError, setStatusError] = useState('')
@@ -82,7 +95,7 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
   const [phase, setPhase] = useState<AgentPhase | null>(null)
   const [elapsed, setElapsed] = useState(0)
 
-  const specRef = useRef(spec)
+  const sourceRef = useRef(getSource)
   const nextId = useRef(1)
   const askAbort = useRef<AbortController | null>(null)
   const pingAbort = useRef<AbortController | null>(null)
@@ -93,8 +106,8 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
   const busy = phase !== null
 
   useEffect(() => {
-    specRef.current = spec
-  }, [spec])
+    sourceRef.current = getSource
+  }, [getSource])
 
   // 처음 펼칠 때 설치·로그인 확인 — 고른 쪽을 쓸 수 없고 다른 쪽이 되면 그쪽으로 바꿔 시작한다
   useEffect(() => {
@@ -172,11 +185,11 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
       const id = nextId.current++
       setEntries((prev) => [...prev, { ...entry, id }])
     }
-    const sentSpec = specRef.current
+    const sent = sourceRef.current()
     // 실패한 요청과 그 오류는 대화 맥락에서 뺀다
     const history = entries.filter((e, i) => !e.failed && !entries[i + 1]?.failed)
     const messages: AgentChatMessage[] = [
-      ...history.map(({ role, text: t, dsl }) => ({ role, text: t, dsl })),
+      ...history.map(({ role, text: t, source }) => ({ role, text: t, source })),
       { role: 'user', text },
     ]
     const abort = new AbortController()
@@ -186,21 +199,18 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
     setElapsed(0)
     setPhase({ phase: 'generate' })
     try {
-      const { reply, dsl, error } = await askGraphAgent(
-        { provider, messages, spec: sentSpec },
-        setPhase,
-        abort.signal,
-      )
-      const edited = specRef.current !== sentSpec
-      const applied = dsl !== null && !error && !edited
-      if (applied) onSpec(dsl)
+      const { reply, source, error, detail } = await ask({ provider, messages, source: sent }, setPhase, abort.signal)
+      const edited = sourceRef.current() !== sent
+      const applied = source !== null && !error && !edited
+      if (applied) onSource(source)
       add({
         role: 'assistant',
         text: reply,
-        dsl,
-        dslError: error,
-        before: applied ? sentSpec : undefined,
-        notice: dsl && !error && edited ? '기다리는 동안 DSL을 고치셔서 자동으로 덮어쓰지 않았습니다.' : undefined,
+        source,
+        detail,
+        sourceError: error,
+        before: applied ? sent : undefined,
+        notice: source && !error && edited ? `기다리는 동안 ${labels.sourceObject} 고치셔서 자동으로 덮어쓰지 않았습니다.` : undefined,
       })
       setPings((prev) => (prev[provider]?.state === 'fail' ? { ...prev, [provider]: undefined } : prev))
     } catch (err) {
@@ -212,10 +222,10 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
   }
 
   const apply = (entry: ChatEntry) => {
-    if (!entry.dsl) return
-    const before = specRef.current
+    if (!entry.source) return
+    const before = sourceRef.current()
     setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, before, notice: undefined } : e)))
-    onSpec(entry.dsl)
+    onSource(entry.source)
   }
 
   return (
@@ -256,8 +266,8 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
       <div className="graphdlg__log" ref={logRef} aria-live="polite">
         {entries.length === 0 && (
           <div className="graphdlg__chat-empty">
-            <p>그리고 싶은 그래프를 말로 설명하면 DSL을 작성해 미리보기에 적용합니다. 지금 DSL을 고쳐 달라고 할 수도 있습니다.</p>
-            {EXAMPLES.map((text) => (
+            <p>{labels.intro}</p>
+            {labels.examples.map((text) => (
               <button type="button" key={text} className="graphdlg__example" onClick={() => setInput(text)}>
                 {text}
               </button>
@@ -265,7 +275,7 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
           </div>
         )}
         {entries.map((entry) => {
-          const current = Boolean(entry.dsl) && spec.trim() === entry.dsl
+          const current = Boolean(entry.source) && getSource().trim() === entry.source?.trim()
           return (
             <div
               key={entry.id}
@@ -273,16 +283,16 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
             >
               <p>{entry.text}</p>
               {entry.notice && <p className="graphdlg__msg-note">{entry.notice}</p>}
-              {entry.dslError && (
+              {entry.sourceError && (
                 <p className="graphdlg__msg-note graphdlg__msg-note--bad">
-                  {`문법 오류가 남아 적용하지 않았습니다.\n${entry.dslError}`}
+                  {`${labels.error}가 남아 적용하지 않았습니다.\n${entry.sourceError}`}
                 </p>
               )}
-              {entry.dsl && (
+              {entry.source && (
                 <>
                   <details>
-                    <summary>DSL 보기</summary>
-                    <pre>{entry.dsl}</pre>
+                    <summary>{labels.detail}</summary>
+                    <pre>{entry.detail ?? entry.source}</pre>
                   </details>
                   <div className="graphdlg__msg-actions">
                     {current ? (
@@ -292,7 +302,7 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
                           <button
                             type="button"
                             className="btn graphdlg__mini"
-                            onClick={() => onSpec(entry.before ?? '')}
+                            onClick={() => onSource(entry.before ?? '')}
                           >
                             되돌리기
                           </button>
@@ -311,7 +321,7 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
         })}
         {phase && (
           <div className="graphdlg__msg graphdlg__msg--wait">
-            {phase.phase === 'generate' ? '작성하는 중…' : `문법 오류를 고치는 중… (${phase.attempt}번째)`} {elapsed}초
+            {phase.phase === 'generate' ? '작성하는 중…' : `${labels.error}를 고치는 중… (${phase.attempt}번째)`} {elapsed}초
           </div>
         )}
       </div>
@@ -326,7 +336,7 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
         <textarea
           value={input}
           rows={3}
-          placeholder="예: 원 위를 도는 점과 sin 곡선을 나란히 보여줘"
+          placeholder={labels.placeholder}
           aria-label="요구 사항"
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
@@ -365,4 +375,4 @@ function GraphAgentChat({ hidden, spec, onSpec }: GraphAgentChatProps) {
   )
 }
 
-export default GraphAgentChat
+export default AgentChat

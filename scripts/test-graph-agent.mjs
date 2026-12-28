@@ -1,5 +1,5 @@
 /**
- * 그래프 AI 채팅의 서버 쪽(graph-agent.mjs) 회귀 테스트 — `npm run test:graph`.
+ * 그래프 AI 채팅의 서버 쪽(graph-agent.mjs·agent-cli.mjs) 회귀 테스트 — `npm run test:graph`.
  * 실제 에이전트를 부르지 않는다: PATH 앞에 가짜 claude·codex 실행 파일을 두고
  * 오류 재시도·중지·미설치·로그인 필요·출력 해석을 확인한다.
  */
@@ -8,7 +8,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
-import { agentStatus, buildPrompt, cleanDsl, generateGraph, guideToText, pingAgent } from './graph-agent.mjs'
+import { agentStatus, pingAgent } from './agent-cli.mjs'
+import { buildPrompt, cleanDsl, generateGraph, guideToText } from './graph-agent.mjs'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-test-'))
 const realPath = process.env.PATH
