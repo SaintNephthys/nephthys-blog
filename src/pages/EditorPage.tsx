@@ -8,6 +8,7 @@ import GraphGuide from '../components/editor/GraphGuide'
 import ProfileManager from '../components/editor/ProfileManager'
 import RichEditor, { type RichEditorHandle } from '../components/editor/rich/RichEditor'
 import TagInput from '../components/editor/TagInput'
+import TagManager from '../components/editor/TagManager'
 import { BOOK_CATEGORY } from '../lib/book'
 import {
   ApiError,
@@ -224,6 +225,17 @@ function EditorPage() {
       if (rename && current?.category === rename.from) applyForm({ ...current, category: rename.to })
     },
     [applyForm, refreshCategories, refreshList],
+  )
+
+  /** 서버가 파일을 고친 것과 똑같이 열려 있는 글의 태그도 고친다 */
+  const handleTagRenamed = useCallback(
+    async (from: string, to: string) => {
+      const current = formRef.current
+      if (current?.tags.includes(from))
+        applyForm({ ...current, tags: [...new Set(current.tags.map((t) => (t === from ? to : t)))] })
+      await refreshList()
+    },
+    [applyForm, refreshList],
   )
 
   const confirmStop = () =>
@@ -673,7 +685,7 @@ function EditorPage() {
         {(
           [
             ['posts', '글쓰기'],
-            ['categories', '카테고리 관리'],
+            ['categories', '카테고리 및 태그 관리'],
             ['profile', '프로필'],
             ['guide', '그래프 문법'],
           ] as const
@@ -692,7 +704,17 @@ function EditorPage() {
       </div>
 
       {tab === 'categories' && (
-        <CategoryManager categories={allCategories} onChanged={handleCategoriesChanged} />
+        <div className="taxonomy">
+          <CategoryManager categories={allCategories} onChanged={handleCategoriesChanged} />
+          <TagManager
+            onRenamed={handleTagRenamed}
+            onOpenPost={(slug) => {
+              setTab('posts')
+              // 이미 열려 있는 글이면 쓰던 내용을 그대로 보여 준다
+              if (slug !== savedSlug) void selectPost(slug)
+            }}
+          />
+        </div>
       )}
       {tab === 'profile' && <ProfileManager />}
       {tab === 'guide' && <GraphGuide />}

@@ -681,6 +681,7 @@
 .field select,
 .field textarea,
 .category-manager__add input,
+.tag-manager__input,
 .dialog input[type='text'] {
   width: 100%;
   padding: 0.4rem 0.6rem;
@@ -701,6 +702,7 @@
 .field select:focus,
 .field textarea:focus,
 .category-manager__add input:focus,
+.tag-manager__input:focus,
 .dialog input[type='text']:focus,
 .editor__filter:focus {
   outline: 0;
@@ -823,7 +825,21 @@
   gap: 0.5rem;
 }
 
-/* ---- 카테고리 관리 · 그래프 문법 탭 ---- */
+/* ---- 카테고리 및 태그 관리 · 그래프 문법 탭 ---- */
+
+/* 카테고리 및 태그 관리 탭 — 넓으면 카테고리와 태그를 나란히 */
+.taxonomy {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  align-items: start;
+  gap: 1.5rem;
+  max-width: 84rem;
+}
+
+.taxonomy .category-manager {
+  min-width: 0;
+  max-width: none;
+}
 
 .category-manager {
   max-width: 40rem;
@@ -875,6 +891,81 @@
 .category-manager__count {
   font-size: 0.8125rem;
   color: var(--text-muted);
+}
+
+.category-manager__notice {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--success);
+}
+
+/* 목록만 넘겨 찾기 칸과 결과 안내가 늘 보이게 한다 */
+.tag-manager__list {
+  min-height: 14rem;
+  max-height: calc(100vh - 21rem);
+  overflow-y: auto;
+}
+
+.tag-manager__item {
+  border-top: 1px solid var(--border);
+}
+
+.tag-manager__item .category-manager__row {
+  border-top: 0;
+}
+
+.tag-manager__item .category-manager__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.category-manager__row .tag-manager__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.tag-manager__count {
+  padding: 0.2rem 0.4rem;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tag-manager__count:hover {
+  background: var(--bg-hover);
+}
+
+.tag-manager__posts {
+  margin: 0;
+  padding: 0 0.25rem 0.6rem 1rem;
+  list-style: none;
+}
+
+.tag-manager__posts li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tag-manager__posts button {
+  min-width: 0;
+  padding: 0.2rem 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-size: 0.875rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.tag-manager__posts button:hover {
+  color: var(--link-hover);
+  text-decoration: underline;
 }
 
 /* 프로필 이미지 */

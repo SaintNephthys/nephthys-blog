@@ -143,6 +143,25 @@ export function deleteCategory(name: string): Promise<{ categories: CategoryInfo
   return request(`/api/categories/${encodeURIComponent(name)}`, { method: 'DELETE' })
 }
 
+export interface TagInfo {
+  name: string
+  /** 이 태그를 쓰는 글(초안 포함) — 최근 글부터 */
+  posts: { slug: string; title: string; date: string; draft: boolean }[]
+}
+
+export function listTags(): Promise<{ tags: TagInfo[] }> {
+  return request('/api/tags')
+}
+
+/** 태그 이름 수정 — 쓰는 글을 모두 고친다. 이미 있는 이름이면 merge일 때만 합친다(아니면 conflict: 'exists') */
+export function renameTag(name: string, newName: string, merge: boolean): Promise<{ tags: TagInfo[]; updated: number }> {
+  return request(`/api/tags/${encodeURIComponent(name)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: newName, merge }),
+  })
+}
+
 /** 이미지 업로드 — 서버가 WebP(q80)로 변환해 게시물의 이미지 디렉터리에 저장한다 */
 export function uploadImage(
   slug: string,

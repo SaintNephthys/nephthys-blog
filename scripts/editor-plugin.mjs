@@ -20,6 +20,9 @@
  *   POST   /api/categories           카테고리 추가 (content/categories.json 기록)
  *   PUT    /api/categories/:name     카테고리 이름 수정 (사용 중인 게시물 frontmatter도 일괄 갱신)
  *   DELETE /api/categories/:name     카테고리 삭제 (게시물이 사용 중이면 409)
+ *   GET    /api/tags                 태그 목록 (태그마다 그 태그를 쓰는 게시물)
+ *   PUT    /api/tags/:name           태그 이름 수정 (사용 중인 게시물 frontmatter 일괄 갱신)
+ *                                    같은 이름의 태그가 이미 있으면 409 { conflict: 'exists' }, body.merge면 합친다
  *   GET    /api/images/:slug         게시물 이미지 파일 목록
  *   POST   /api/images/:slug         이미지 업로드 (?name=원본명, body: 바이너리)
  *                                    → WebP(q80, 최대 폭 1600px) 변환 후 게시물의
@@ -126,7 +129,7 @@ function findPost(slug) {
 
 const fileVersion = (file) => createHash('sha1').update(fs.readFileSync(file)).digest('hex')
 
-/** 카테고리 이름 수정으로 서버가 직접 고친 파일의 옛 판 → 새 판. 에디터도 같은 값으로 고치므로 충돌이 아니다 */
+/** 카테고리·태그 이름 수정으로 서버가 직접 고친 파일의 옛 판 → 새 판. 에디터도 같은 값으로 고치므로 충돌이 아니다 */
 const supersededVersions = new Map()
 
 /** 저장하려는 글이 에디터가 연 그대로인지 확인한다. 아니면 아무것도 바꾸지 않고 409로 멈춘다 */
@@ -550,13 +553,14 @@ function allPostEntries() {
   ]
 }
 
-/** 카테고리 이름 변경: 사용 중인 모든 게시물(draft 포함)의 frontmatter를 함께 갱신 */
-function renameCategory(from, to) {
+/** 모든 게시물(draft 포함)의 frontmatter를 고친다. change(data)가 true를 돌려준 글만 쓰고, 고친 글의 수를 돌려준다 */
+function updateFrontmatter(change) {
+  let updated = 0
   for (const { dir, file } of allPostEntries()) {
     const raw = fs.readFileSync(path.join(dir, file), 'utf8')
     const { data, content } = matter(raw, {})
-    if (data.category !== from) continue
-    data.category = to
+    if (!change(data)) continue
+    updated += 1
     // gray-matter는 따옴표 없는 날짜를 Date 객체로 파싱하므로 YYYY-MM-DD 문자열로 되돌린다
     if (data.date instanceof Date) data.date = data.date.toISOString().slice(0, 10)
     const before = fileVersion(path.join(dir, file))
@@ -565,6 +569,16 @@ function renameCategory(from, to) {
     supersededVersions.delete(after) // 이름을 되돌리면 옛 판이 다시 현재 판이 된다
     if (after !== before) supersededVersions.set(before, after)
   }
+  return updated
+}
+
+/** 카테고리 이름 변경: 사용 중인 모든 게시물의 frontmatter를 함께 갱신 */
+function renameCategory(from, to) {
+  updateFrontmatter((data) => {
+    if (data.category !== from) return false
+    data.category = to
+    return true
+  })
   writeCategoryFile(readCategoryNames().map((n) => (n === from ? to : n)))
 }
 
@@ -575,6 +589,34 @@ function syncCategories() {
     (a, b) => a.localeCompare(b, 'ko'),
   )
   if (JSON.stringify(merged) !== JSON.stringify(current)) writeCategoryFile(merged)
+}
+
+// ---- 태그 --------------------------------------------------------------------
+// 태그는 따로 저장하지 않고 게시물 frontmatter에서만 모은다. BOOK 태그는 카테고리를 따라 에디터가 붙이고 뗀다.
+
+const LOCKED_TAG = 'BOOK'
+
+/** 태그마다 그 태그를 쓰는 글 — 최근 글부터 */
+function listTags() {
+  const tags = new Map()
+  for (const { slug, title, date, draft, tags: own } of listAllPosts()) {
+    for (const name of new Set(own)) {
+      if (!tags.has(name)) tags.set(name, [])
+      tags.get(name).push({ slug, title: String(title), date, draft })
+    }
+  }
+  return [...tags].map(([name, posts]) => ({ name, posts })).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+}
+
+/** 태그 이름 변경. 한 글에 두 태그가 다 있으면 먼저 나온 자리에 하나만 남긴다. 고친 글의 수를 돌려준다 */
+function renameTag(from, to) {
+  return updateFrontmatter((data) => {
+    if (!Array.isArray(data.tags)) return false
+    const own = data.tags.map(String)
+    if (!own.includes(from)) return false
+    data.tags = [...new Set(own.map((t) => (t === from ? to : t)))]
+    return true
+  })
 }
 
 // ---- 프로필 이미지 ------------------------------------------------------------
@@ -874,6 +916,27 @@ async function handleRequest(server, req, res) {
       writeCategoryFile(readCategoryNames().filter((n) => n !== name))
       await buildPosts()
       return sendJson(res, 200, { categories: listCategories() })
+    }
+  }
+
+  if (segments[1] === 'tags') {
+    const name = segments[2] ? decodeURIComponent(segments[2]) : null
+    if (req.method === 'GET' && !name) return sendJson(res, 200, { tags: listTags() })
+    if (req.method === 'PUT' && name) {
+      const body = await readBody(req)
+      const newName = String(body.name ?? '').trim()
+      if (!newName) return sendJson(res, 400, { error: '새 태그 이름을 입력하세요.' })
+      if (newName.includes(',')) return sendJson(res, 400, { error: '태그 이름에는 쉼표를 쓸 수 없습니다.' })
+      if (name === LOCKED_TAG || newName === LOCKED_TAG)
+        return sendJson(res, 400, { error: `${LOCKED_TAG} 태그는 도서 글에 자동으로 붙으므로 바꾸거나 합칠 수 없습니다.` })
+      const tags = listTags()
+      if (!tags.some((t) => t.name === name)) return sendJson(res, 404, { error: `태그가 없습니다: ${name}` })
+      if (newName === name) return sendJson(res, 200, { tags, updated: 0 })
+      if (body.merge !== true && tags.some((t) => t.name === newName))
+        return sendJson(res, 409, { error: `이미 있는 태그입니다: ${newName}`, conflict: 'exists' })
+      const updated = renameTag(name, newName)
+      await buildPosts()
+      return sendJson(res, 200, { tags: listTags(), updated })
     }
   }
 
