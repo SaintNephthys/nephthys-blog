@@ -13,11 +13,12 @@ import {
   type SceneProblem,
   type SceneTag,
 } from '../../lib/editorApi'
-import { flagsOf, SCENE_FLAGS } from '../../lib/sceneFlags'
+import { flagsOf } from '../../lib/sceneFlags'
 import { scenesIn } from '../../lib/sceneScript'
 import AgentChat, { type AgentChatLabels } from './AgentChat'
 import { paintCode } from './rich/codeBlock'
 import { backspaceEdit, enterEdit, shiftLines, tabEdit, typeEdit, type CodeEdit } from './rich/codeIndent'
+import SceneFlagFields from './SceneFlagFields'
 import { sceneElement, type PlacedScene, type SceneUse } from './rich/tokuriNode'
 import { useBackdropClose } from './useBackdropClose'
 
@@ -631,24 +632,11 @@ function SceneComposer({ initial, postSlug, postScenes, onApply, onClose }: Scen
             ) : (
               <p className="graphdlg__live-empty">스크립트를 실행하면 여기에 그림이 나옵니다.</p>
             )}
-            <div className="scenedlg__flags" role="group" aria-label="글에서 재생하는 방법">
-              {SCENE_FLAGS.map(({ key, label, on, off }) => (
-                <fieldset key={key}>
-                  <legend>{label}</legend>
-                  {[true, false].map((value) => (
-                    <label key={String(value)}>
-                      <input
-                        type="radio"
-                        name={`scene-${key}`}
-                        checked={use[key] === value}
-                        onChange={() => setUse({ ...use, [key]: value })}
-                      />
-                      {value ? on : off}
-                    </label>
-                  ))}
-                </fieldset>
-              ))}
-            </div>
+            <SceneFlagFields
+              className="scenedlg__flags"
+              value={use}
+              onChange={(key, on) => setUse({ ...use, [key]: on })}
+            />
             {problems.length > 0 && file && (
               <ul className="scenedlg__problems">
                 {problems.map((p, i) => {

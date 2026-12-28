@@ -1,6 +1,7 @@
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react'
 import { useContext } from 'react'
-import { SCENE_FLAGS } from '../../../lib/sceneFlags'
+import { flagsOf } from '../../../lib/sceneFlags'
+import SceneFlagFields from '../SceneFlagFields'
 import { SceneJobsContext } from './sceneJobs'
 
 /**
@@ -15,18 +16,11 @@ function SceneDraftView({ node, updateAttributes, deleteNode, selected }: ReactN
   return (
     <NodeViewWrapper className={`rdraft${selected ? ' is-selected' : ''}${running ? ' rdraft--running' : ''}`}>
       <div className="rdraft__head" contentEditable={false}>
-        <div className="rdraft__flags" role="group" aria-label="재생하는 방법">
-          {SCENE_FLAGS.map(({ key, check }) => (
-            <label key={key}>
-              <input
-                type="checkbox"
-                checked={node.attrs[key] === true}
-                onChange={(e) => updateAttributes({ [key]: e.target.checked })}
-              />
-              {check}
-            </label>
-          ))}
-        </div>
+        <SceneFlagFields
+          className="rdraft__flags"
+          value={flagsOf(node.attrs)}
+          onChange={(key, on) => updateAttributes({ [key]: on })}
+        />
         <button type="button" disabled={running} onClick={() => deleteNode()}>
           삭제
         </button>
