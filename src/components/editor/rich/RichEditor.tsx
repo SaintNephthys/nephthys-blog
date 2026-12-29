@@ -7,6 +7,7 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } f
 import GraphComposer from '../GraphComposer'
 import SceneComposer from '../SceneComposer'
 import { CodeBlock } from './codeBlock'
+import { CodeCell, CodeOutput } from './codeCellNode'
 import { RichEditorContext, type RichEditorEnv } from './context'
 import { GraphNode, MathBlock, MathInline, PostImage } from './nodes'
 import RichToolbar from './RichToolbar'
@@ -75,6 +76,8 @@ function RichEditor({
         link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
       }),
       CodeBlock,
+      CodeCell,
+      CodeOutput,
       TableKit.configure({ table: { resizable: false } }),
       PostImage,
       MathInline,
@@ -115,7 +118,7 @@ function RichEditor({
     handleRef,
     () => ({
       insertImage: (fileName) => {
-        editor?.chain().focus().leaveMath().setImage({ src: fileName, alt: '' }).run()
+        editor?.chain().focus().leaveMath().leaveCell().setImage({ src: fileName, alt: '' }).run()
       },
       getHTML: () => editor?.getHTML() ?? '',
     }),
@@ -152,7 +155,7 @@ function RichEditor({
           editor={editor}
           onPickImages={onUploadImages}
           onInsertGraph={() =>
-            setGraphDlg({ apply: (spec) => editor.chain().focus().leaveMath().insertGraph(spec).run() })
+            setGraphDlg({ apply: (spec) => editor.chain().focus().leaveMath().leaveCell().insertGraph(spec).run() })
           }
           onInsertScene={() => setSceneDlg({ target: null })}
           onInsertDraft={() => {

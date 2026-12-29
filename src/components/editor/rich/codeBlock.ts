@@ -6,7 +6,7 @@ import { common, createLowlight } from 'lowlight'
 import { backspaceEdit, enterEdit, exitPoint, shiftLines, tabEdit, typeEdit, type CodeEdit } from './codeIndent'
 
 /** 코드 블록 언어 선택지 (lowlight common 번들에 포함된 언어) */
-export const CODE_LANGS = [
+const CODE_LANGS = [
   '', 'bash', 'c', 'cpp', 'csharp', 'css', 'diff', 'go', 'java', 'javascript', 'json',
   'kotlin', 'markdown', 'python', 'rust', 'sql', 'swift', 'typescript', 'xml', 'yaml',
 ]
@@ -24,6 +24,11 @@ const LANG_ALIASES: Record<string, string> = {
 export function normalizeCodeLang(lang: string | null | undefined): string {
   const name = (lang ?? '').trim().toLowerCase()
   return Object.hasOwn(LANG_ALIASES, name) ? LANG_ALIASES[name] : name
+}
+
+/** 언어 선택 목록 — 선택지에 없는 언어로 저장된 블록도 실제 값을 보여준다 */
+export function codeLangOptions(lang: string): string[] {
+  return CODE_LANGS.includes(lang) ? CODE_LANGS : [...CODE_LANGS, lang]
 }
 
 const lowlight = createLowlight(common)
@@ -130,7 +135,9 @@ export const CodeBlock = CodeBlockLowlight.extend({
       Enter: ({ editor }) => {
         const c = codeContext(editor.state)
         if (!c) return false
-        const exit = c.empty ? exitPoint(c.text, c.from) : -1
+        // 코드 셀에서는 빈 줄을 이어 넣어도 셀을 벗어나지 않는다(나가는 키는 codeCellNode.ts)
+        const inCell = editor.state.selection.$from.node(-1).type.name === 'codeCell'
+        const exit = c.empty && !inCell ? exitPoint(c.text, c.from) : -1
         if (exit >= 0) {
           return editor
             .chain()

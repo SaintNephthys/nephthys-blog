@@ -1,7 +1,8 @@
 import type { Editor } from '@tiptap/core'
 import { useEditorState } from '@tiptap/react'
 import { useCallback, useRef } from 'react'
-import { CODE_LANGS, normalizeCodeLang } from './codeBlock'
+import { codeLangOptions, normalizeCodeLang } from './codeBlock'
+import { insertCodeCell } from './codeCellNode'
 import SceneToolbar from './SceneToolbar'
 import type { GenerationStatus } from './useSceneGeneration'
 
@@ -42,6 +43,7 @@ const I = {
   ordered: svg('M6.5 4.5h7M6.5 8h7M6.5 11.5h7M2.5 3.5h1v3M2.3 9.6c.3-.6 1.6-.6 1.6.2 0 .6-1.6 1.2-1.6 2h1.7'),
   quote: svg('M3 4v8M6 5.5h7M6 8h7M6 10.5h5'),
   codeBlock: svg('M2.5 2.5h11v11h-11zM6.3 6.2 4.6 8l1.7 1.8M9.7 6.2 11.4 8 9.7 9.8'),
+  codeCell: svg('M2.5 2.5h11v11h-11zM2.5 9.7h11M5 4.6l1.5 1.5L5 7.6M8.5 7.6h2.5'),
   hr: svg('M2 8h12M5 4.5h6M5 11.5h6'),
   table: svg('M2.5 3h11v10h-11zM2.5 6.3h11M2.5 9.6h11M6.2 3v10M9.8 3v10'),
   image: svg('M2.5 3h11v10h-11zM2.5 10.5l3-3 3 3 2-2 3 3', <circle cx="10.5" cy="6" r="1" />),
@@ -90,7 +92,8 @@ function RichToolbar({
       bullet: e.isActive('bulletList'),
       ordered: e.isActive('orderedList'),
       quote: e.isActive('blockquote'),
-      codeBlock: e.isActive('codeBlock'),
+      codeCell: e.isActive('codeCell'),
+      codeBlock: e.isActive('codeBlock') && !e.isActive('codeCell'),
       codeLang: normalizeCodeLang(e.getAttributes('codeBlock').language as string | null),
       table: e.isActive('table'),
       canUndo: e.can().undo(),
@@ -136,6 +139,7 @@ function RichToolbar({
         <select
           className="rtoolbar__select"
           value={s.block}
+          disabled={s.codeCell} // 셀 안의 칸은 문단 모양을 바꾸지 않는다
           onChange={(e) => setBlock(e.target.value as BlockStyle)}
           aria-label="문단 스타일"
         >
@@ -152,12 +156,13 @@ function RichToolbar({
         {btn(<code>{'<>'}</code>, '인라인 코드', () => chain().toggleCode().run(), s.code)}
         {btn(I.link, '링크', editLink, s.link)}
         <span className="rtoolbar__sep" />
-        {btn(I.bullet, '글머리 목록', () => chain().toggleBulletList().run(), s.bullet)}
-        {btn(I.ordered, '번호 목록', () => chain().toggleOrderedList().run(), s.ordered)}
-        {btn(I.quote, '인용', () => chain().toggleBlockquote().run(), s.quote)}
-        {btn(I.codeBlock, '코드 블록', () => chain().toggleCodeBlock().run(), s.codeBlock)}
-        {btn(I.hr, '구분선', () => chain().setHorizontalRule().run())}
-        {btn(I.table, '표 삽입', () => chain().leaveMath().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), s.table)}
+        {btn(I.bullet, '글머리 목록', () => chain().toggleBulletList().run(), s.bullet, s.codeCell)}
+        {btn(I.ordered, '번호 목록', () => chain().toggleOrderedList().run(), s.ordered, s.codeCell)}
+        {btn(I.quote, '인용', () => chain().toggleBlockquote().run(), s.quote, s.codeCell)}
+        {btn(I.codeBlock, '코드 블록', () => chain().toggleCodeBlock().run(), s.codeBlock, s.codeCell)}
+        {btn(I.codeCell, '코드 셀 (코드 + 출력 결과)', () => insertCodeCell(editor), s.codeCell)}
+        {btn(I.hr, '구분선', () => chain().leaveCell().setHorizontalRule().run())}
+        {btn(I.table, '표 삽입', () => chain().leaveMath().leaveCell().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), s.table)}
         <span className="rtoolbar__sep" />
         <button
           type="button"
@@ -169,12 +174,12 @@ function RichToolbar({
           {I.image}
         </button>
         {/* focus()를 부르지 않는다 — 포커스가 본문으로 돌아가 수식 입력란에 바로 쓸 수 없다 */}
-        {btn(I.mathInline, '인라인 수식', () => editor.commands.insertMath(false))}
-        {btn(I.mathBlock, '블록 수식', () => editor.commands.insertMath(true))}
+        {btn(I.mathInline, '인라인 수식', () => editor.chain().leaveCell().insertMath(false).run())}
+        {btn(I.mathBlock, '블록 수식', () => editor.chain().leaveCell().insertMath(true).run())}
         {btn(I.graph, '그래프', onInsertGraph)}
         {btn(I.shape, '도형 그리기 (SVG)', onOpenDrawing)}
         <span className="rtoolbar__sep" />
-        {btn(I.clear, '서식 지우기', () => chain().unsetAllMarks().clearNodes().run())}
+        {btn(I.clear, '서식 지우기', () => chain().unsetAllMarks().clearNodes().run(), false, s.codeCell)}
         <span className="rtoolbar__spacer" />
         {btn(I.undo, '실행 취소 (Ctrl+Z)', () => chain().undo().run(), false, !s.canUndo)}
         {btn(I.redo, '다시 실행 (Ctrl+Shift+Z)', () => chain().redo().run(), false, !s.canRedo)}
@@ -209,8 +214,7 @@ function RichToolbar({
                 value={s.codeLang}
                 onChange={(e) => chain().updateAttributes('codeBlock', { language: e.target.value || null }).run()}
               >
-                {/* 선택지에 없는 언어로 저장된 블록도 실제 값을 보여준다 */}
-                {(CODE_LANGS.includes(s.codeLang) ? CODE_LANGS : [...CODE_LANGS, s.codeLang]).map((l) => (
+                {codeLangOptions(s.codeLang).map((l) => (
                   <option key={l} value={l}>
                     {l || '(일반 텍스트)'}
                   </option>

@@ -1509,6 +1509,48 @@ a.meta-item--link:hover {
   white-space: pre;
 }
 
+/* 코드 셀 — 코드 블록 아래에 출력 결과를 붙인 한 덩어리 */
+.post-content .codecell {
+  margin: 0 0 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.post-content .codecell .codeblock {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.codecell__output {
+  padding: 0.6rem 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.codecell__label {
+  display: block;
+  padding: 0 0.9rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  user-select: none;
+}
+
+.post-content .codecell__output pre {
+  padding: 0.3rem 0 0.75rem;
+}
+
+.post-content pre samp {
+  display: block;
+  flex: 1;
+  padding: 0 0.9rem;
+  color: var(--text);
+  font-family: inherit;
+  white-space: pre;
+}
+
 /* highlight.js 구문 색상 — 공개 페이지·에디터 공용. 색은 :root의 --syn-* 토큰에서만 바꾼다.
    순서 주의: 에디터는 겹친 토큰의 클래스를 한 요소에 합치므로(예: "hljs-params hljs-type")
    바깥을 감싸는 토큰(params·meta·string·subst)을 안쪽 토큰보다 먼저 둔다 */

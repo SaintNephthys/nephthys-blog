@@ -4,6 +4,8 @@
  * ── HTML 원본 규격 (content/{posts,drafts}/<slug>.html 본문 — 에디터(TipTap)가 생성) ──
  *   일반 블록      p · h1~h6 · ul/ol/li · blockquote · hr · table · br · a · strong/em/u/s/code
  *   코드 블록      <pre><code class="language-xxx">…</code></pre>
+ *   코드 셀        <div data-code-cell><pre><code class="language-xxx">…</code></pre><pre data-cell-output><samp>…</samp></pre></div>
+ *                  코드와 그 출력 결과(글자). 출력이 비어 있으면 코드만 내보낸다
  *   이미지         <img src="파일명.webp" alt="…" data-size="50">
  *                  src는 게시물 이미지 디렉터리 기준 파일명(외부 URL·절대 경로는 그대로).
  *                  data-size(1~99) = 기본 표시 크기(min(원본, 컨테이너 폭)) 대비 %
@@ -23,6 +25,7 @@
  *   (클라이언트는 KaTeX·hljs JS를 받지 않는다). 그래프는 <div class="graph-embed"
  *   data-graph="DSL">로 바뀌어 클라이언트 PostBody가 FunctionGraph를 마운트한다.
  *   코드 블록은 언어 라벨·COPY 버튼·줄 번호 거터를 가진 .codeblock 래퍼로 감싼다.
+ *   코드 셀은 .codecell 안에 그 .codeblock과 출력(.codecell__output)이 차례로 놓인다.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -141,6 +144,22 @@ function transformBlocks() {
       }
       if (node.tagName === 'pre' && node.properties?.dataGraph !== undefined) {
         return [el('div', { className: ['graph-embed'], dataGraph: toString(node) }, [])]
+      }
+      if (node.properties?.dataCodeCell !== undefined) {
+        // 안의 코드는 다른 코드 블록과 똑같이 하이라이팅·래퍼 단계를 거친다
+        delete node.properties.dataCodeCell
+        node.properties.className = ['codecell']
+        return undefined
+      }
+      if (node.tagName === 'pre' && node.properties?.dataCellOutput !== undefined) {
+        const output = toString(node).trimEnd()
+        if (!output) return []
+        return [
+          el('div', { className: ['codecell__output'] }, [
+            el('span', { className: ['codecell__label'] }, [text('출력')]),
+            el('pre', {}, [el('samp', {}, [text(output)])]),
+          ]),
+        ]
       }
       if (node.tagName === 'table') {
         return [el('div', { className: ['table-wrap'] }, [node])]

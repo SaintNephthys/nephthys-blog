@@ -374,6 +374,77 @@
   padding: 0;
 }
 
+/* 코드 셀 (CodeCellView) — 언어 선택 + 코드 칸 + 출력 칸 */
+.rcell {
+  margin: 0 0 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.rcell:focus-within,
+.rcell.is-selected {
+  border-color: var(--accent);
+}
+
+.rcell__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-muted);
+  user-select: none;
+}
+
+.rcell__head select,
+.rcell__head button {
+  height: 1.75rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.rcell__head select {
+  font-family: var(--font-mono);
+}
+
+.rich-editor__surface .rcell pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.rich-editor__surface .rcell pre[data-cell-output] {
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.rich-editor__surface .rcell pre samp {
+  padding: 0;
+}
+
+.rcell--no-code pre:not([data-cell-output])::before,
+.rcell--no-output pre[data-cell-output]::before {
+  float: left;
+  height: 0;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.rcell--no-code pre:not([data-cell-output])::before {
+  content: '코드를 입력하세요';
+}
+
+.rcell--no-output pre[data-cell-output]::before {
+  content: '출력 결과를 붙여 넣으세요 (비우면 게시물에 보이지 않습니다)';
+}
+
 /* 표 — 셀 선택 */
 .rich-editor__surface table {
   table-layout: fixed;

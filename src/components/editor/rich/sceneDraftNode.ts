@@ -95,7 +95,7 @@ export function draftText(block: PMNode): string {
 }
 
 /**
- * 커서 자리에 블록을 넣는다. 애니메이션 블록 안에 커서가 있거나 블록이 통째로 선택돼 있으면,
+ * 커서 자리에 블록을 넣는다. 애니메이션 블록·코드 셀 안에 커서가 있거나 블록이 통째로 선택돼 있으면,
  * 그것을 쪼개거나 덮어쓰지 않고 바로 뒤에 넣는다.
  */
 export function insertBlock(editor: Editor, content: JSONContent) {
@@ -103,7 +103,7 @@ export function insertBlock(editor: Editor, content: JSONContent) {
   const { $from } = selection
   let after = selection instanceof NodeSelection && selection.node.isBlock ? selection.to : null
   for (let depth = $from.depth; depth > 0; depth -= 1) {
-    if ($from.node(depth).type.name === 'sceneDraft') after = $from.after(depth)
+    if (['sceneDraft', 'codeCell'].includes($from.node(depth).type.name)) after = $from.after(depth)
   }
   if (after === null) editor.chain().focus().leaveMath().insertContent(content).run()
   else editor.chain().focus().insertContentAt(after, content).run()
