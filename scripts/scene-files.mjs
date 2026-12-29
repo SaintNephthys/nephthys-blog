@@ -61,8 +61,8 @@ export function keepSceneFiles(root, dir) {
 }
 
 /**
- * 조작 장면을 실행하는 엔진(live.js)을 재생기와 같은 판으로 맞춘다. `tokuri player`는 공개된 조작 장면이 있을 때만
- * 엔진을 만들므로, 모두 초안일 때 Tokuri를 갱신하면 엔진만 옛것으로 남는다. 재생기가 다른 판이면 건드리지 않는다.
+ * 조작 장면을 실행하는 엔진(live.js)을 재생기와 같은 판으로 맞춘다. `tokuri player`는 이미 있는 엔진은 항상 맞추지만,
+ * 엔진이 없으면 공개된 조작 장면이 있을 때만 만든다. 그 첫 엔진을 여기서 만든다. 재생기가 다른 판이면 건드리지 않는다.
  */
 export function keepEngine(root, made) {
   const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
