@@ -10,7 +10,8 @@ import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { applyAnswer, buildScenePrompt, generateScene, pickSections } from './scene-agent.mjs'
 import { renderPostHtml } from './post-html.mjs'
-import { buildScenes, importedFiles, listScenes, listScripts, previewScene, readScene, scenePath, scenesIn, stalePosts } from './scene-editor.mjs'
+import { buildScenes, importedFiles, listScenes, listScripts, missingScenesMessage, previewScene, readScene, scenePath, scenesIn, stalePosts, syncSceneFiles } from './scene-editor.mjs'
+import { findSceneFile, liveScenes, pruneSceneCache } from './scene-files.mjs'
 
 const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scene-test-')))
 const root = path.join(top, 'blog')
@@ -48,6 +49,13 @@ else {
   const written = []
   for (const f of fs.readdirSync('pages')) {
     const html = fs.readFileSync('pages/' + f, 'utf8')
+    if (html.includes('<html>') && all.includes('LIVE')) {
+      // 실제 Tokuri처럼 완전한 문서에 넣은 조작 장면만 코드 파일을 만든다
+      fs.mkdirSync('pages/tokuri/scenes', { recursive: true })
+      for (const [, n] of html.matchAll(/name="(\\w+)"/g)) fs.writeFileSync('pages/tokuri/scenes/' + n + '-' + all.length + '.js', '/*tokuri-scene*/' + n)
+      fs.writeFileSync('pages/tokuri/player.js', 'player 2')
+      fs.writeFileSync('pages/tokuri/live.js', 'engine 2')
+    }
     const next = html.replace(/<tokuri-scene name="(\\w+)"([^>]*?)(?: data-tokuri="\\d+")?>.*?<\\/tokuri-scene>/g, (_, n, rest) => '<tokuri-scene name="' + n + '"' + rest + ' data-tokuri="' + all.length + '"><svg></svg></tokuri-scene>')
     if (next !== html) { fs.writeFileSync('pages/' + f, next); written.push('pages/' + f) }
   }
@@ -164,6 +172,88 @@ test('장면: 아직 만들지 않은 애니메이션 블록은 공개 글·검�
   const out = await renderPostHtml('<h1>글</h1><div data-scene-draft data-loop><ul><li><p>비밀 작업</p></li></ul></div><p>본문</p>', { imageBase: '/' })
   assert.ok(!out.html.includes('비밀') && !out.html.includes('scene-draft') && out.html.includes('본문'))
   assert.ok(!out.searchText.includes('비밀'))
+})
+
+// ---- 조작 장면의 코드 파일 ----------------------------------------------------------
+
+/** 스크립트를 조작 장면으로 바꾸고, 그 그림이 든 글을 돌려준다 */
+const HELPER = 'export const helper = 1\n'
+const LIVE = `${A}// LIVE\n`
+const liveId = (name, code = LIVE) => `${name}-${code.length + HELPER.length}`
+const livePost = (name, extra = '', id = liveId(name)) =>
+  `---\ntitle: 'L'\n${extra}---\n<tokuri-scene name="${name}" data-tokuri="{&quot;v&quot;:2,&quot;l&quot;:{&quot;n&quot;:&quot;${id}&quot;}}"><svg></svg></tokuri-scene>\n`
+const published = () => {
+  const dir = path.join(root, 'public/tokuri/scenes')
+  return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []
+}
+
+test('조작 장면: 번호를 따옴표 종류와 상관없이 읽고, 조작하지 않는 장면은 뺀다', () => {
+  const single = `<tokuri-scene name="B" data-tokuri='{"v":2,"l":{"n":"B-1"}}'></tokuri-scene><tokuri-scene name="C" data-tokuri='{"v":2}'></tokuri-scene>`
+  assert.deepEqual([...liveScenes(livePost('A') + single)], [[liveId('A'), 'A'], ['B-1', 'B']])
+})
+
+test('조작 장면: 발행을 취소하면 공개 폴더에서 빠지고, 다시 발행하면 돌아온다', async () => {
+  write('content/scenes/a.ts', LIVE)
+  write('content/posts/live.html', livePost('A'))
+  write('content/drafts/other.html', livePost('B', 'draft: true\n'))
+  const file = `${liveId('A')}.js`
+  assert.deepEqual((await syncSceneFiles(root)).added, [liveId('A')])
+  assert.deepEqual(published(), [file]) // 초안의 B는 없다
+
+  fs.rmSync(path.join(root, 'content/posts/live.html'))
+  write('content/drafts/live.html', livePost('A', 'draft: true\n'))
+  assert.deepEqual((await syncSceneFiles(root)).removed, [liveId('A')])
+  assert.deepEqual(published(), [])
+  assert.ok(findSceneFile(root, file)) // 작성 창에서는 계속 조작할 수 있다
+
+  // 보관한 파일을 쓰므로 Tokuri가 없어도 된다
+  fs.rmSync(path.join(bin, 'tokuri'))
+  fs.rmSync(path.join(root, 'content/drafts/live.html'))
+  write('content/posts/live.html', livePost('A'))
+  assert.deepEqual((await syncSceneFiles(root)).missing, [])
+  assert.deepEqual(published(), [file])
+})
+
+test('조작 장면: 보관함을 비웠어도 다시 만들고, 겹쳐 불러도 한 번씩 처리한다', async () => {
+  write('content/scenes/a.ts', LIVE)
+  write('content/posts/live.html', livePost('A'))
+  await syncSceneFiles(root)
+  fs.rmSync(path.join(root, 'public/tokuri'), { recursive: true })
+  pruneSceneCache(root, Date.now() + 31 * 86_400_000)
+  assert.equal(findSceneFile(root, `${liveId('A')}.js`), null)
+  const [first, second] = await Promise.all([syncSceneFiles(root), syncSceneFiles(root)])
+  assert.deepEqual([first.added, second.added], [[liveId('A')], []])
+  assert.deepEqual(published(), [`${liveId('A')}.js`])
+})
+
+test('조작 장면: 그림이 스크립트보다 옛것이거나 Tokuri가 없으면 이유를 알린다', async () => {
+  write('content/scenes/a.ts', LIVE)
+  write('content/posts/live.html', livePost('A', '', 'A-1'))
+  assert.match(missingScenesMessage(await syncSceneFiles(root)), /A\(live\).*옛것/)
+  fs.rmSync(path.join(bin, 'tokuri'))
+  assert.match(missingScenesMessage(await syncSceneFiles(root)), /설치되어 있지 않습니다/)
+  assert.deepEqual(published(), [])
+})
+
+test('조작 장면: 미리보기는 공개 폴더에 넣지 않고, 엔진은 재생기와 같은 판일 때만 바꾼다', async () => {
+  write('public/tokuri/player.js', 'player 1')
+  write('public/tokuri/live.js', 'engine 1')
+  const code = `${LIVE}// 고침\n`
+  await previewScene(root, { file: 'a.ts', code, tag: { name: 'A' } })
+  assert.ok(findSceneFile(root, `${liveId('A', code)}.js`))
+  assert.deepEqual(published(), [])
+  assert.equal(read('public/tokuri/live.js'), 'engine 1')
+  write('public/tokuri/player.js', 'player 2')
+  await previewScene(root, { file: 'a.ts', code, tag: { name: 'A' } })
+  assert.equal(read('public/tokuri/live.js'), 'engine 2')
+  for (const bad of ['../player.js', 'x.txt', '..']) assert.equal(findSceneFile(root, bad), null)
+})
+
+test('조작 장면: 직접 넣은 다른 파일은 건드리지 않는다', async () => {
+  write('public/tokuri/scenes/mine.js', 'x')
+  write('public/tokuri/scenes/Old-1.js', '/*tokuri-scene*/')
+  assert.deepEqual((await syncSceneFiles(root)).removed, ['Old-1'])
+  assert.deepEqual(published(), ['mine.js'])
 })
 
 // ---- AI 채팅 ------------------------------------------------------------------

@@ -40,7 +40,7 @@ export interface DeployPreview {
   drafts: string[]
   /** 게시물 외 사이트 설정 변경 (예: 프로필 이미지) */
   site: string[]
-  /** 배포가 커밋하는 모든 파일 (content 전체) */
+  /** 배포가 커밋하는 모든 파일 (content와 public/tokuri 전체) */
   files: DeployFile[]
   /** 커밋했지만 아직 올리지 않은 커밋의 제목 */
   commits: string[]
@@ -82,6 +82,8 @@ export interface SavePostResult {
   relinked: string[]
   /** 주소 변경으로 이름이 바뀐 이미지 파일 수 */
   renamedImages: number
+  /** 공개 글에 독자가 조작할 수 없는 장면이 있으면 그 이유 */
+  sceneWarning: string | null
   /** 저장된 파일의 판 */
   version: string
 }

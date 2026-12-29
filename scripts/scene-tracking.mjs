@@ -19,15 +19,16 @@ export const SCENES = 'content/scenes'
 const TAG_RE = /<tokuri-scene((?:\s+[\w:-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)/g
 const ATTR_RE = /([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g
 
+/** 본문의 장면 태그 — 태그마다 속성 이름 → 적힌 값 */
+export function sceneTags(html) {
+  return [...html.matchAll(TAG_RE)].map(([, attrs]) =>
+    Object.fromEntries([...attrs.matchAll(ATTR_RE)].map(([, key, a, b, c]) => [key, a ?? b ?? c])),
+  )
+}
+
 /** 본문이 쓰는 장면 이름 */
 export function sceneNames(html) {
-  const names = new Set()
-  for (const [, attrs] of html.matchAll(TAG_RE)) {
-    for (const [, key, a, b, c] of attrs.matchAll(ATTR_RE)) {
-      if (key === 'name') names.add(a ?? b ?? c)
-    }
-  }
-  return names
+  return new Set(sceneTags(html).flatMap(({ name }) => (name === undefined ? [] : [name])))
 }
 
 function listFiles(dir) {

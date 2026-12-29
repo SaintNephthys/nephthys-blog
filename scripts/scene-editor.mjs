@@ -20,6 +20,7 @@ import os from 'node:os'
 import path from 'node:path'
 import matter from 'gray-matter'
 import { abortOnClose, assertLocalRequest, fail, run } from './agent-cli.mjs'
+import { keepEngine, keepSceneFiles, planSceneFiles, publishSceneFile, withdrawSceneFile } from './scene-files.mjs'
 import { resolveImport, sceneNames, SCENES } from './scene-tracking.mjs'
 
 const RUN_TIMEOUT = 60_000
@@ -138,6 +139,9 @@ function sandboxed(bin, args, dir) {
   return ['/usr/bin/sandbox-exec', ['-p', rules, bin, ...args]]
 }
 
+/** 조작 장면의 코드 파일을 얻으려고 함께 만드는 문서 */
+const LIVE_PAGE = 'live-scenes.html'
+
 /** 설정은 원본을 불러와 쓰고, 상대 경로인 글꼴만 원래 자리로 바꾼다 */
 const configFor = (root) => `import base from ${JSON.stringify(path.join(root, 'tokuri.config.ts'))}
 const fonts = [base.outlineFont ?? []].flat()
@@ -147,8 +151,9 @@ export default { ...base, outlineFont: fonts.map((f) => (f.startsWith('/') ? f :
 /**
  * 임시 폴더에서 pages(이름 → HTML)의 장면 태그를 채운다. override가 있으면 그 스크립트만 바꿔 넣는다.
  * 돌려주는 pages는 다시 만들어진 것만 담는다.
+ * live는 조작할 수 있는지 볼 장면 이름 — 조작 장면이면 그 코드 파일도 만들어 보관한다(scene-files.mjs).
  */
-async function runBuild(root, { override, pages, labels, signal }) {
+async function runBuild(root, { override, pages, live = [], labels, signal }) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nephthys-scene-')))
   try {
     fs.cpSync(path.join(root, SCENES), path.join(dir, SCENES), { recursive: true })
@@ -160,6 +165,8 @@ async function runBuild(root, { override, pages, labels, signal }) {
     if (fs.existsSync(path.join(root, 'tokuri.config.ts'))) fs.writeFileSync(path.join(dir, 'tokuri.config.mjs'), configFor(root))
     fs.mkdirSync(path.join(dir, 'pages'))
     for (const [name, html] of pages) fs.writeFileSync(path.join(dir, 'pages', name), html)
+    // 완전한 문서에 넣은 장면만 코드 파일이 함께 만들어진다
+    if (live.length > 0) fs.writeFileSync(path.join(dir, 'pages', LIVE_PAGE), `<!DOCTYPE html><html><body>${live.map((name) => tagHtml({ name })).join('')}</body></html>`)
 
     const [bin, args] = sandboxed(path.join(tokuriHome(), 'dist/cli/bin.js'), ['build', 'pages', '--in-place', '--json'], dir)
     const res = await run(bin, args, { cwd: dir, signal, timeout: RUN_TIMEOUT, env: { ...process.env, TMPDIR: dir } })
@@ -170,7 +177,10 @@ async function runBuild(root, { override, pages, labels, signal }) {
     } catch {
       throw fail(`Tokuri를 실행하지 못했습니다: ${res.stderr.trim().slice(-600) || `종료 코드 ${res.code}`}`)
     }
-    const changed = (report.written ?? []).map((f) => path.basename(f))
+    const changed = (report.written ?? []).map((f) => path.basename(f)).filter((name) => pages.has(name))
+    const made = path.join(dir, 'pages/tokuri')
+    keepSceneFiles(root, path.join(made, 'scenes'))
+    keepEngine(root, made)
     return {
       ok: report.ok === true,
       scenes: report.scenes ?? [],
@@ -190,6 +200,7 @@ function tidy(diagnostics, labels) {
   const isPage = (d) => d.file?.startsWith('pages/')
   const cause = diagnostics.some((d) => d.severity === 'error' && !isPage(d))
   return diagnostics
+    .filter((d) => !d.file?.endsWith(`pages/${LIVE_PAGE}`))
     .filter((d) => !(isPage(d) && d.code === 'unknown-scene' && cause))
     .map((d) => {
       if (!isPage(d)) return d
@@ -213,7 +224,7 @@ export async function previewScene(root, { file, code, tag }, { signal } = {}) {
   scenePath(root, file)
   assertCode(code)
   const page = 'preview.html'
-  const res = await runBuild(root, { override: { file, code }, pages: new Map([[page, tag?.name ? tagHtml(tag) : '']]), signal })
+  const res = await runBuild(root, { override: { file, code }, pages: new Map([[page, tag?.name ? tagHtml(tag) : '']]), live: tag?.name ? [tag.name] : [], signal })
   return {
     ok: res.ok,
     html: res.pages.get(page)?.trim() ?? null,
@@ -247,7 +258,8 @@ export async function buildScenes(root, { file, code, baseVersion, force, tags }
   for (const other of listScenes(root)) if (other.file !== file) for (const s of other.scenes) known.add(s.name)
   // 고른 장면(첫 태그)은 없어도 그대로 넘겨 Tokuri의 오류를 보여 준다
   const pages = new Map(tags.flatMap((tag, i) => (i === 0 || known.has(tag.name) ? [[`${i}.html`, tagHtml(tag)]] : [])))
-  const res = await runBuild(root, { override: { file, code }, pages, signal })
+  const live = [...new Set(tags.map((tag) => tag.name))].filter((name) => known.has(name))
+  const res = await runBuild(root, { override: { file, code }, pages, live, signal })
   if (!res.ok) return { ok: false, version: baseVersion ?? null, built: [], diagnostics: res.diagnostics }
 
   // 빌드하는 동안 바뀌었을 수 있다
@@ -289,6 +301,46 @@ export async function stalePosts(root, { exclude, write }, { signal } = {}) {
   }
 }
 
+// ---- 공개 폴더의 장면 코드 --------------------------------------------------------
+
+let syncing = Promise.resolve()
+
+/**
+ * public/tokuri/scenes를 공개 글에 맞춘다 — 발행을 취소한 글의 파일은 보관함으로 빼고, 발행한 글의 파일은 보관함에서
+ * 넣는다. 보관함에도 없으면 저장된 스크립트로 만든다. 글의 그림이 스크립트보다 옛것이면 번호가 달라 만들 수 없고,
+ * 그 장면을 missing으로 돌려준다. 저장과 파일 감시가 겹쳐 부를 수 있으므로 한 번에 하나씩 한다.
+ */
+export function syncSceneFiles(root) {
+  const work = syncing.then(async () => {
+    const { add, remove } = planSceneFiles(root)
+    for (const id of remove) withdrawSceneFile(root, id)
+    let missing = add.filter(({ id }) => !publishSceneFile(root, id))
+    let error = null
+    if (missing.length > 0) {
+      const known = new Set(listScenes(root).flatMap((f) => f.scenes.map((s) => s.name)))
+      const live = [...new Set(missing.map(({ name }) => name))].filter((name) => known.has(name))
+      try {
+        const res = live.length > 0 ? await runBuild(root, { pages: new Map(), live }) : null
+        if (res && !res.ok) error = res.diagnostics.find((d) => d.severity === 'error')?.message ?? null
+      } catch (err) {
+        error = err.message
+      }
+      missing = missing.filter(({ id }) => !publishSceneFile(root, id))
+    }
+    const lost = new Set(missing.map(({ id }) => id))
+    return { added: add.map(({ id }) => id).filter((id) => !lost.has(id)), removed: remove, missing, error }
+  })
+  syncing = work.catch(() => {})
+  return work
+}
+
+/** 파일을 만들지 못한 장면을 알리는 문장. 없으면 null */
+export function missingScenesMessage({ missing, error }) {
+  if (missing.length === 0) return null
+  const where = missing.map(({ name, post }) => `${name}(${post})`).join(', ')
+  return `독자가 조작할 수 없는 장면이 있습니다: ${where}. ${error ?? '글의 그림이 스크립트보다 옛것입니다. 애니메이션 작성 창에서 다시 빌드하고 글을 저장하세요.'}`
+}
+
 // ---- dev 서버 연결 --------------------------------------------------------------
 
 /** 처리한 경로면 true. onSaved는 스크립트를 저장한 뒤 부른다 */
@@ -306,7 +358,7 @@ export async function handleSceneRequest(root, req, res, url, { readBody, sendJs
   // 미리보기만 도중에 끝낸다 — 빌드와 글 다시 만들기는 창을 닫아도 파일을 반만 쓰고 멈추지 않게 한다
   const signal = action === 'preview' ? abortOnClose(res) : undefined
   const result = await actions[action](root, await readBody(req), { signal })
-  if (action === 'build' && result.ok) await onSaved?.()
+  if (action !== 'preview' && result.ok) await onSaved?.()
   if (!res.destroyed) sendJson(res, 200, result)
   return true
 }

@@ -432,13 +432,12 @@ function EditorPage() {
         if (!edited || backupKey !== postBackupKey(slug)) await deleteBackup(backupKey).catch(() => {})
         if (!edited) setBackupState(null)
         const time = new Date().toLocaleTimeString('ko-KR', { hour12: false })
-        setStatus({
-          text: renameFrom
-            ? `주소 변경됨 ${renameFrom} → ${slug}` +
-              (result.renamedImages > 0 ? ` · 이미지 이름 변경 ${result.renamedImages}개` : '') +
-              (result.relinked.length > 0 ? ` · 링크 갱신 ${result.relinked.length}개 글` : '')
-            : `저장됨 ${time}${post.draft ? ' (초안)' : ''}`,
-        })
+        const done = renameFrom
+          ? `주소 변경됨 ${renameFrom} → ${slug}` +
+            (result.renamedImages > 0 ? ` · 이미지 이름 변경 ${result.renamedImages}개` : '') +
+            (result.relinked.length > 0 ? ` · 링크 갱신 ${result.relinked.length}개 글` : '')
+          : `저장됨 ${time}${post.draft ? ' (초안)' : ''}`
+        setStatus(result.sceneWarning ? { text: `${done} · ${result.sceneWarning}`, error: true } : { text: done })
         // 이미지 경로(assetBase)와 자기 참조 링크가 바뀌었으므로 에디터를 새 본문으로 다시 띄운다
         if (renameFrom) remountEditor(result.content)
       }

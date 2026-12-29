@@ -11,7 +11,8 @@
  *                                    새 slug로 옮기고, 이미지 파일명을 <새 slug>-<원래 이름>으로
  *                                    바꾸고, 모든 게시물의 내부 링크를 갱신
  *                                    → { ok, content(저장된 본문), relinked(링크 갱신된 글 제목),
- *                                        renamedImages(이름이 바뀐 이미지 수), version(저장된 파일의 판) }
+ *                                        renamedImages(이름이 바뀐 이미지 수), version(저장된 파일의 판),
+ *                                        sceneWarning(공개 글에 조작할 수 없는 장면이 있으면 그 이유) }
  *                                    body.baseVersion은 에디터가 연 파일의 판(새 글은 null). 그 뒤에 파일이
  *                                    바뀌었으면 409 { conflict: 'changed' | 'missing' | 'exists' }로 멈춘다.
  *                                    body.force면 확인 없이 덮어쓴다
@@ -64,7 +65,8 @@ import { handleAgentRequest } from './agent-cli.mjs'
 import { graphGenerator } from './graph-agent.mjs'
 import { referencedImages, renameImageRefs } from './post-html.mjs'
 import { sceneGenerator } from './scene-agent.mjs'
-import { handleSceneRequest } from './scene-editor.mjs'
+import { handleSceneRequest, missingScenesMessage, syncSceneFiles } from './scene-editor.mjs'
+import { findSceneFile, pruneSceneCache, PUBLIC_TOKURI } from './scene-files.mjs'
 import { applySceneTracking, planSceneTracking } from './scene-tracking.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -491,11 +493,14 @@ async function savePost(slug, body) {
   pruneImages(slug, content)
   await buildPosts()
   syncCategories()
-  await trackScenes()
-  return { content, relinked, renamedImages, version }
+  const sceneWarning = await trackScenes()
+  return { content, relinked, renamedImages, version, sceneWarning }
 }
 
-/** 글의 공개 상태에 맞춰 장면 코드를 git 추적에 넣거나 뺀다. 실패해도 저장은 유지한다(배포가 다시 맞춘다) */
+/**
+ * 글의 공개 상태에 맞춰 장면 코드를 git 추적에 넣거나 빼고, 조작 장면의 코드 파일(public/tokuri/scenes)도 맞춘다.
+ * 실패해도 저장은 유지한다(배포가 다시 맞춘다). 공개 글에 조작할 수 없는 장면이 있으면 그 이유를 돌려준다.
+ */
 async function trackScenes() {
   try {
     const { add, remove } = await applySceneTracking(ROOT)
@@ -503,6 +508,17 @@ async function trackScenes() {
     for (const file of remove) console.log(`[editor] 장면 추적 해제(초안만 사용): ${file}`)
   } catch (err) {
     console.error('[editor] 장면 추적 갱신 실패:', err.message)
+  }
+  try {
+    const synced = await syncSceneFiles(ROOT)
+    for (const id of synced.added) console.log(`[editor] 조작 장면 공개: ${id}`)
+    for (const id of synced.removed) console.log(`[editor] 조작 장면 공개 취소: ${id}`)
+    const warning = missingScenesMessage(synced)
+    if (warning) console.warn(`[editor] ${warning}`)
+    return warning
+  } catch (err) {
+    console.error('[editor] 조작 장면 갱신 실패:', err.message)
+    return `조작 장면을 갱신하지 못했습니다: ${err.message}`
   }
 }
 
@@ -683,7 +699,16 @@ async function readPostAtRef(ref, file) {
 const slugOf = (file) => file.replace(/\.(html|md)$/, '')
 
 /** 배포 기준(ref) 대비 현재 작업 트리의 게시물 공개 상태 변화를 계산 */
-/** 배포가 커밋하는 파일 — content 전체 + content 밖에서 이미 스테이징된 파일(git commit이 함께 싣는다) */
+/** 배포가 커밋하는 폴더 — 게시물과 Tokuri 재생기·공개 장면의 코드 */
+const DEPLOY_PATHS = ['content', PUBLIC_TOKURI]
+
+/** 독자가 조작하는 장면의 코드를 공개 글에 맞춘다. 빠진 장면이 있으면 배포를 멈춘다 */
+async function assertSceneFiles() {
+  const warning = missingScenesMessage(await syncSceneFiles(ROOT))
+  if (warning) throw Object.assign(new Error(`배포를 멈췄습니다. ${warning}`), { status: 409 })
+}
+
+/** 배포가 커밋하는 파일 — DEPLOY_PATHS 전체 + 그 밖에서 이미 스테이징된 파일(git commit이 함께 싣는다) */
 async function deployFiles() {
   const entries = (await git('status', '--porcelain=v1', '-z', '--untracked-files=all')).split('\0')
   const files = []
@@ -693,7 +718,7 @@ async function deployFiles() {
     const [index, tree] = entry
     const file = entry.slice(3)
     if (index === 'R' || index === 'C') i++ // 다음 항목은 옛 이름
-    if (!file.startsWith('content/') && ' ?!'.includes(index)) continue
+    if (!DEPLOY_PATHS.some((dir) => file.startsWith(`${dir}/`)) && ' ?!'.includes(index)) continue
     const codes = index + tree
     const change = /[?A]/.test(codes) ? 'add' : codes.includes('D') ? 'delete' : codes.includes('R') ? 'rename' : 'modify'
     files.push({ path: file, change })
@@ -709,6 +734,7 @@ async function deployFiles() {
 }
 
 async function deployPreview() {
+  await assertSceneFiles()
   const baseRef = await resolveBaseRef()
   const current = new Map(listPostFiles().map((file) => [slugOf(file), { file, post: parsePostFile(file) }]))
 
@@ -782,16 +808,17 @@ async function deploy(message) {
   // 초안이 커밋에 섞이지 않도록 먼저 격리한다. 장면 추적을 맞추지 못하면 배포를 멈춘다
   relocateDrafts()
   await applySceneTracking(ROOT)
+  await assertSceneFiles()
   // 커밋 전에 공개 게시물의 미참조 이미지를 정리 (저장소에 고아 이미지가 올라가지 않도록)
   for (const file of listPostFiles()) {
     const post = parsePostFile(file)
     pruneImages(post.slug, post.content)
   }
   await buildPosts()
-  // categories.json도 게시물과 함께 커밋되도록 content 전체를 스테이징
-  await git('add', '-A', '--', 'content')
+  // categories.json과 조작 장면의 코드도 게시물과 함께 커밋되도록 폴더 전체를 스테이징
+  await git('add', '-A', '--', ...DEPLOY_PATHS)
 
-  const status = (await git('status', '--porcelain', '--', 'content')).trim()
+  const status = (await git('status', '--porcelain', '--', ...DEPLOY_PATHS)).trim()
   if (status) {
     await git('commit', '-m', message || `게시물 업데이트 (${new Date().toISOString().slice(0, 10)})`)
     log.push('커밋 완료')
@@ -839,6 +866,7 @@ async function handleRequest(server, req, res) {
       }
       await buildPosts()
       syncCategories()
+      await trackScenes()
       return sendJson(res, 200, { ok: true })
     }
   }
@@ -970,6 +998,7 @@ export function editorApiPlugin() {
       relocateDrafts() // content/posts에 남은 draft를 gitignore 디렉터리로 격리
       syncCategories()
       buildPosts().catch((err) => console.error('[editor] 빌드 실패:', err.message))
+      pruneSceneCache(ROOT)
       trackScenes()
       // 에디터 밖에서 게시물 파일을 직접 수정해도 public/posts가 갱신되도록 감시.
       // 저장 한 번에 fs 이벤트가 연달아 오므로 디바운스로 모아 한 번만 재빌드하고,
@@ -1015,6 +1044,16 @@ export function editorApiPlugin() {
           if (!fs.existsSync(filePath)) return next()
           res.statusCode = 200
           res.setHeader('Content-Type', IMAGE_MIME[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream')
+          res.end(fs.readFileSync(filePath))
+          return
+        }
+        // 조작 장면의 코드 — 초안과 미리보기의 것은 public/에 두지 않고 보관함에서 제공한다
+        const scene = /^\/tokuri\/scenes\/([^/]+)$/.exec(rel)
+        if (scene) {
+          const filePath = findSceneFile(ROOT, scene[1])
+          if (!filePath) return next()
+          res.statusCode = 200
+          res.setHeader('Content-Type', 'text/javascript; charset=utf-8')
           res.end(fs.readFileSync(filePath))
           return
         }
